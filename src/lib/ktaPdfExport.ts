@@ -2,6 +2,7 @@ import { jsPDF } from 'jspdf';
 import QRCode from 'qrcode';
 import { PublicUser, SystemSettings } from '../types/spm';
 import { buildKtaQrPayload, computeKtaCertificateCode } from './ktaCert';
+import { assetUrl } from './assetUrl';
 
 export { computeKtaCertificateCode };
 
@@ -28,7 +29,7 @@ export async function downloadCertifiedKtaPdf(params: {
 }): Promise<string> {
   const { user, departmentName, settings } = params;
   const certCode = computeKtaCertificateCode(user);
-  const logoDataUrl = await loadImageAsDataUrl('/assets/aistudio/srm_b437dc58.jpg');
+  const logoDataUrl = await loadImageAsDataUrl(assetUrl('/assets/aistudio/srm_b437dc58.jpg'));
 
   const doc = new jsPDF({
     orientation: 'portrait',

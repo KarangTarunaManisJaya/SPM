@@ -32,6 +32,7 @@ import {
   Loader2,
 } from 'lucide-react';
 import QRCode from 'qrcode';
+import { assetUrl } from '../../lib/assetUrl';
 import {
   ResponsiveContainer,
   BarChart,
@@ -496,7 +497,7 @@ export const PortalSidebarApp: React.FC<PortalSidebarAppProps> = ({
         <div className="flex h-16 items-center justify-between gap-2 border-b border-slate-200 px-4">
           <div className="flex items-center gap-2 min-w-0">
             <img
-              src="/assets/aistudio/srm_b437dc58.jpg"
+              src={assetUrl('/assets/aistudio/srm_b437dc58.jpg')}
               alt="Logo SPM Farmasi"
               referrerPolicy="no-referrer"
               className="h-7 w-7 shrink-0 rounded-md object-contain"
@@ -1460,7 +1461,7 @@ export const PortalSidebarApp: React.FC<PortalSidebarAppProps> = ({
                         <div className="flex items-center justify-between border-b border-slate-800 px-6 py-4">
                           <div className="flex items-center gap-3">
                             <img
-                              src="/assets/aistudio/srm_b437dc58.jpg"
+                              src={assetUrl('/assets/aistudio/srm_b437dc58.jpg')}
                               alt="Logo SPM Farmasi"
                               referrerPolicy="no-referrer"
                               className="h-9 w-9 shrink-0 rounded bg-white p-0.5 object-contain"

@@ -42,7 +42,7 @@ import {
   Legend,
 } from 'recharts';
 import { AnimatePresence, motion } from 'motion/react';
-import { AdminOverviewResponse, api, getStoredToken } from '../../lib/api';
+import { AdminOverviewResponse, api, getStoredToken, resolveApiUrl } from '../../lib/api';
 import { Department, PublicUser } from '../../types/spm';
 import { AdminDepartments } from './AdminDepartments';
 import { AdminMembersOrg } from './AdminMembersOrg';
@@ -628,7 +628,7 @@ export const AdminSidebarApp: React.FC<AdminSidebarAppProps> = ({
     setCsvError('');
     try {
       const token = getStoredToken();
-      const res = await fetch('/api/admin/reports/export', {
+      const res = await fetch(resolveApiUrl('/api/admin/reports/export'), {
         headers: token ? { Authorization: `Bearer ${token}` } : {},
       });
       if (!res.ok) {

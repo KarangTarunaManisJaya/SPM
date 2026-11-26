@@ -23,7 +23,10 @@ import {
   UnionEvent,
 } from '../types/spm';
 
+import { assetUrl } from './assetUrl';
+
 let inMemoryAuthToken: string | null = null;
+const API_BASE = ((import.meta.env.VITE_API_BASE_URL as string | undefined) || '').replace(/\/+$/, '');
 
 export function getStoredToken(): string | null {
   return inMemoryAuthToken;
@@ -31,6 +34,11 @@ export function getStoredToken(): string | null {
 
 export function setStoredToken(token: string | null): void {
   inMemoryAuthToken = token;
+}
+
+export function resolveApiUrl(url: string): string {
+  if (/^https?:\/\//i.test(url)) return url;
+  return API_BASE ? `${API_BASE}${url}` : url;
 }
 
 async function request<T>(url: string, options: RequestInit = {}): Promise<T> {
@@ -43,7 +51,16 @@ async function request<T>(url: string, options: RequestInit = {}): Promise<T> {
     headers.Authorization = `Bearer ${token}`;
   }
 
-  const res = await fetch(url, { ...options, headers });
+  const res = await fetch(resolveApiUrl(url), { ...options, headers });
+  const contentType = res.headers.get('content-type') || '';
+  if (!contentType.includes('application/json')) {
+    if (!res.ok) {
+      throw new Error(
+        'Server backend API belum aktif pada hosting statis ini. Gunakan URL aplikasi server penuh untuk login dan menyimpan data.'
+      );
+    }
+    throw new Error('Respons server tidak valid.');
+  }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     throw new Error((data as { error?: string }).error || 'Terjadi kesalahan pada server.');
@@ -53,6 +70,7 @@ async function request<T>(url: string, options: RequestInit = {}): Promise<T> {
 
 export interface PublicOverviewResponse {
   isAuthenticated?: boolean;
+  staticMode?: boolean;
   settings: SystemSettings;
   stats: {
     totalMembers: number;
@@ -119,7 +137,17 @@ export interface AdminOverviewResponse {
 }
 
 export const api = {
-  getPublicOverview: () => request<PublicOverviewResponse>('/api/public/overview'),
+  getPublicOverview: async (): Promise<PublicOverviewResponse> => {
+    try {
+      return await request<PublicOverviewResponse>('/api/public/overview');
+    } catch {
+      const fallbackRes = await fetch(assetUrl('static-overview.json'));
+      if (!fallbackRes.ok) {
+        throw new Error('Gagal memuat data awal dari server.');
+      }
+      return (await fallbackRes.json()) as PublicOverviewResponse;
+    }
+  },
 
   login: (identifier: string, password: string) =>
     request<{ token: string; user: PublicUser }>('/api/auth/login', {

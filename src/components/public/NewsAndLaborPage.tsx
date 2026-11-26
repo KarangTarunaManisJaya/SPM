@@ -16,6 +16,7 @@ import {
   ExternalLink,
 } from 'lucide-react';
 import { NewsArticle, NewsCategory } from '../../types/spm';
+import { assetUrl } from '../../lib/assetUrl';
 
 interface NewsAndLaborPageProps {
   mode: 'berita' | 'ketenagakerjaan';
@@ -195,7 +196,7 @@ export const NewsAndLaborPage: React.FC<NewsAndLaborPageProps> = ({
                     {item.imageUrl && (
                       <div className="aspect-4/3 w-full overflow-hidden border-b border-slate-100 bg-slate-100">
                         <img
-                          src={item.imageUrl}
+                          src={assetUrl(item.imageUrl)}
                           alt={item.imageCaption || item.title}
                           referrerPolicy="no-referrer"
                           className="h-full w-full object-cover"
@@ -361,7 +362,7 @@ export const NewsAndLaborPage: React.FC<NewsAndLaborPageProps> = ({
                 <figure className="mt-6">
                   <div className="aspect-16/9 overflow-hidden rounded-lg border border-slate-200 bg-slate-100">
                     <img
-                      src={selectedArticle.imageUrl}
+                      src={assetUrl(selectedArticle.imageUrl)}
                       alt={selectedArticle.imageCaption || selectedArticle.title}
                       referrerPolicy="no-referrer"
                       className="h-full w-full object-cover"
@@ -416,7 +417,7 @@ export const NewsAndLaborPage: React.FC<NewsAndLaborPageProps> = ({
                   {lightboxImage && (
                     <div className="mt-3 overflow-hidden rounded-lg border border-slate-200 bg-slate-950">
                       <img
-                        src={lightboxImage}
+                        src={assetUrl(lightboxImage)}
                         alt="Pratinjau foto dokumentasi"
                         referrerPolicy="no-referrer"
                         className="max-h-96 w-full object-contain"
@@ -436,7 +437,7 @@ export const NewsAndLaborPage: React.FC<NewsAndLaborPageProps> = ({
                       >
                         <div className="aspect-4/3 overflow-hidden">
                           <img
-                            src={photoUrl}
+                            src={assetUrl(photoUrl)}
                             alt={`Dokumentasi ${idx + 1} - ${selectedArticle.title}`}
                             referrerPolicy="no-referrer"
                             className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-105"

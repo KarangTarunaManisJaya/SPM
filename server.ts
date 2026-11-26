@@ -344,6 +344,27 @@ function escapeXml(value: string): string {
   const app = express();
   app.use(express.json({ limit: '10mb' }));
 
+  app.use('/api', (req, res, next) => {
+    const origin = req.headers.origin;
+    if (origin) {
+      const envAppUrl = process.env.APP_URL?.trim().replace(/\/+$/, '');
+      const allowedGithubIo = /^https:\/\/[a-z0-9-]+\.github\.io$/i.test(origin);
+      const allowedLocal = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin);
+      const allowedApp = Boolean(envAppUrl && origin === envAppUrl);
+      if (allowedGithubIo || allowedLocal || allowedApp) {
+        res.setHeader('Access-Control-Allow-Origin', origin);
+        res.setHeader('Vary', 'Origin');
+        res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,DELETE,OPTIONS');
+        res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+      }
+    }
+    if (req.method === 'OPTIONS') {
+      res.status(204).end();
+      return;
+    }
+    next();
+  });
+
   app.get('/api/health', asyncHandler(async (_req, res) => {
     const dbStatus = await pingDb();
     res.json({ ok: dbStatus.ok, database: dbStatus.mode });

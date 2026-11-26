@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Mail, User } from 'lucide-react';
 import { OrgOfficer } from '../../types/spm';
+import { assetUrl } from '../../lib/assetUrl';
 
 interface OrganizationPageProps {
   officers: OrgOfficer[];
@@ -158,7 +159,7 @@ export const OrganizationPage: React.FC<OrganizationPageProps> = ({ officers, ac
                   <div className="h-14 w-14 shrink-0 overflow-hidden rounded-lg border border-slate-200 bg-slate-100 flex items-center justify-center">
                     {officer.photoUrl ? (
                       <img
-                        src={officer.photoUrl}
+                        src={assetUrl(officer.photoUrl)}
                         alt={officer.name}
                         referrerPolicy="no-referrer"
                         className="h-full w-full object-cover"

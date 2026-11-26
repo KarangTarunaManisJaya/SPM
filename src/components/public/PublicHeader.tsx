@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { ChevronDown, Lock, Menu, X } from 'lucide-react';
 import { PublicUser } from '../../types/spm';
+import { assetUrl } from '../../lib/assetUrl';
 
 export type PublicPage =
   | 'beranda'
@@ -52,7 +53,7 @@ export const PublicHeader: React.FC<PublicHeaderProps> = ({
           className="flex items-center gap-2.5 text-left text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0 hover:text-blue-900 transition-colors"
         >
           <img
-            src="/assets/aistudio/srm_b437dc58.jpg"
+            src={assetUrl('/assets/aistudio/srm_b437dc58.jpg')}
             alt="Logo SPM Farmasi"
             referrerPolicy="no-referrer"
             className="h-9 w-9 shrink-0 rounded-md object-contain"

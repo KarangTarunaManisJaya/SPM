@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { ArrowRight, Calendar, Images, MapPin, Paperclip, ShieldCheck, Star, Users } from 'lucide-react';
 import { PublicOverviewResponse } from '../../lib/api';
+import { assetUrl } from '../../lib/assetUrl';
 import { NewsArticle, PublicUser } from '../../types/spm';
 import { PublicPage } from './PublicHeader';
 
@@ -102,7 +103,7 @@ export const HomePage: React.FC<HomePageProps> = ({
             <div className="h-full min-h-[300px] overflow-hidden rounded-xl border border-slate-200 bg-slate-100">
               {!heroImgError ? (
                 <img
-                  src="/src/assets/images/regenerated_image_1795419075596.png"
+                  src={assetUrl('/src/assets/images/regenerated_image_1795419075596.png')}
                   alt="Perwakilan pekerja farmasi dan anggota SPM Farmasi dalam musyawarah kerja"
                   referrerPolicy="no-referrer"
                   onError={() => setHeroImgError(true)}
@@ -159,7 +160,7 @@ export const HomePage: React.FC<HomePageProps> = ({
               <div className="h-24 w-24 shrink-0 overflow-hidden rounded-lg border border-slate-200 bg-slate-100">
                 {!ketuaImgError ? (
                   <img
-                    src="/src/assets/images/spm_ketua_portrait_1795078412954.jpg"
+                    src={assetUrl('/src/assets/images/spm_ketua_portrait_1795078412954.jpg')}
                     alt={`Potret ${settings.chairmanName}, Ketua SPM Farmasi`}
                     referrerPolicy="no-referrer"
                     onError={() => setKetuaImgError(true)}
@@ -274,7 +275,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                             className="hidden h-20 w-28 shrink-0 overflow-hidden rounded-lg border border-slate-200 bg-slate-100 sm:block"
                           >
                             <img
-                              src={item.imageUrl}
+                              src={assetUrl(item.imageUrl)}
                               alt={item.imageCaption || item.title}
                               referrerPolicy="no-referrer"
                               className="h-full w-full object-cover transition-transform duration-200 hover:scale-105"

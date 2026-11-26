@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { Department, PublicPageKey, PublicUser, SystemSettings } from '../../types/spm';
 import { api, setStoredToken } from '../../lib/api';
+import { assetUrl } from '../../lib/assetUrl';
 
 interface FirstEntryLoginGateProps {
   settings: SystemSettings;
@@ -101,8 +102,8 @@ export const FirstEntryLoginGate: React.FC<FirstEntryLoginGateProps> = ({
           <div className="flex items-center gap-3 whitespace-nowrap shrink-0">
             {!logoError ? (
               <img
-                src="/src/assets/images/spm_farmasi_logo_1795420899230.jpg"
-                alt="Logo SPM Farmasi"
+                src={assetUrl('/assets/aistudio/srm_b437dc58.jpg')}
+                alt="Logo SPM PT Nulab"
                 referrerPolicy="no-referrer"
                 onError={() => setLogoError(true)}
                 className="h-9 w-9 shrink-0 rounded-md object-contain"
