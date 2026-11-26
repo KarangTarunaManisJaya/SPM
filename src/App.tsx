@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Lock } from 'lucide-react';
 import { api, getStoredToken, PublicOverviewResponse, setStoredToken } from './lib/api';
+import { subscribeRealtimeUpdates } from './lib/realtime';
 import { NewsArticle, PublicUser, UnionEvent } from './types/spm';
 import { PublicHeader, PublicPage } from './components/public/PublicHeader';
 import { PublicFooter } from './components/public/PublicFooter';
@@ -17,6 +18,19 @@ import { PortalSidebarApp } from './components/portal/PortalSidebarApp';
 import { AdminSidebarApp } from './components/admin/AdminSidebarApp';
 
 const GUEST_SESSION_KEY = 'spm_guest_mode';
+
+const PUBLIC_REALTIME_SCOPES = [
+  'settings',
+  'officers',
+  'departments',
+  'news',
+  'events',
+  'announcements',
+  'aspirations',
+  'documents',
+  'complaints',
+  'users',
+] as const;
 
 type AppArea = 'public' | 'portal' | 'admin';
 
@@ -104,11 +118,11 @@ export default function App() {
     if (twTitleEl) twTitleEl.setAttribute('content', resolvedTitle);
   }, [area, publicPage]);
 
-  const loadPublicOverview = async () => {
+  const loadPublicOverview = useCallback(async () => {
     const data = await api.getPublicOverview();
     setOverview(data);
     setLoadError('');
-  };
+  }, []);
 
   const initLoad = async () => {
     setLoading(true);
@@ -130,6 +144,33 @@ export default function App() {
   useEffect(() => {
     initLoad();
   }, []);
+
+  const isStaticOverview = Boolean(overview?.staticMode);
+  const hasOverview = Boolean(overview);
+
+  useEffect(() => {
+    if (!hasOverview || isStaticOverview) return;
+    return subscribeRealtimeUpdates({
+      enabled: true,
+      scopes: PUBLIC_REALTIME_SCOPES,
+      onUpdate: (changedScopes) => {
+        loadPublicOverview().catch(() => {});
+        if (
+          getStoredToken() &&
+          (changedScopes.includes('*') || changedScopes.includes('users'))
+        ) {
+          api
+            .me()
+            .then((me) => setCurrentUser(me.user))
+            .catch(() => {
+              setStoredToken(null);
+              setCurrentUser(null);
+              setArea('public');
+            });
+        }
+      },
+    });
+  }, [hasOverview, isStaticOverview, loadPublicOverview]);
 
   const handleNavigatePublic = (page: PublicPage) => {
     setPublicPage(page);

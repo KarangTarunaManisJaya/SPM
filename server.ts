@@ -1,15 +1,20 @@
 import 'dotenv/config';
 import crypto from 'crypto';
+import http from 'node:http';
 import express, { Request, Response, NextFunction } from 'express';
 import path from 'path';
 import fs from 'fs';
 import { createServer as createViteServer } from 'vite';
+import { WebSocketServer, WebSocket } from 'ws';
 import {
   initDb,
   isRemoteTursoConfigured,
   pingDb,
   getDb,
   saveDb,
+  getDbRevision,
+  subscribeDbUpdates,
+  syncFromTursoIfNeeded,
   stripPassword,
   appendAuditLog,
   appendLoginLog,
@@ -423,9 +428,13 @@ function escapeXml(value: string): string {
   // ==========================================
   // PUBLIC BOOTSTRAP & WEBSITE DATA (GUEST FILTERED)
   // ==========================================
-  app.get('/api/public/overview', optionalAuth, (req: AuthedRequest, res) => {
+  app.get('/api/public/overview', optionalAuth, asyncHandler(async (req: AuthedRequest, res) => {
+    await syncFromTursoIfNeeded();
     const db = getDb();
-    const isAuthenticated = Boolean(req.authUser);
+    const freshAuthUser = req.authUser
+      ? db.users.find((u) => u.id === req.authUser!.id && u.status !== 'nonaktif')
+      : undefined;
+    const isAuthenticated = Boolean(freshAuthUser);
     const allowed = new Set<PublicPageKey>(db.settings.guestAllowedPages || ['beranda', 'tentang', 'berita', 'kontak']);
 
     const totalMembers = db.departments.reduce((acc, d) => acc + (d.active ? d.baseMemberCount : 0), 0);
@@ -465,7 +474,7 @@ function escapeXml(value: string): string {
           : [],
       publicDocuments: isAuthenticated || allowed.has('tentang') ? db.documents.filter((d) => !d.memberOnly) : [],
     });
-  });
+  }));
 
   // ==========================================
   // AUTHENTICATION (ALL ATTEMPTS LOGGED)
@@ -672,9 +681,16 @@ function escapeXml(value: string): string {
     res.status(201).json({ token, user: stripPassword(newUser) });
   }));
 
-  app.get('/api/auth/me', requireAuth, (req: AuthedRequest, res) => {
-    res.json({ user: stripPassword(req.authUser!) });
-  });
+  app.get('/api/auth/me', requireAuth, asyncHandler(async (req: AuthedRequest, res) => {
+    await syncFromTursoIfNeeded();
+    const db = getDb();
+    const user = db.users.find((u) => u.id === req.authUser!.id && u.status !== 'nonaktif');
+    if (!user) {
+      res.status(401).json({ error: 'Sesi login tidak valid atau akun sedang nonaktif.' });
+      return;
+    }
+    res.json({ user: stripPassword(user) });
+  }));
 
   // ==========================================
   // PUBLIC INTERACTIONS (EVENTS RSVP REQUIRES LOGIN)
@@ -743,9 +759,14 @@ function escapeXml(value: string): string {
   // ==========================================
   // PORTAL ANGGOTA (AUTHENTICATED)
   // ==========================================
-  app.get('/api/portal/workspace', requireAuth, (req: AuthedRequest, res) => {
+  app.get('/api/portal/workspace', requireAuth, asyncHandler(async (req: AuthedRequest, res) => {
+    await syncFromTursoIfNeeded();
     const db = getDb();
-    const user = req.authUser!;
+    const user = db.users.find((u) => u.id === req.authUser!.id && u.status !== 'nonaktif');
+    if (!user) {
+      res.status(401).json({ error: 'Sesi login tidak valid atau akun sedang nonaktif.' });
+      return;
+    }
     const isStaff = user.role === 'pengurus' || user.role === 'admin';
 
     res.json({
@@ -764,7 +785,7 @@ function escapeXml(value: string): string {
       myDues: db.dues.filter((d) => d.userId === user.id),
       notifications: db.notifications.filter((n) => n.userId === 'all' || n.userId === user.id),
     });
-  });
+  }));
 
   app.put('/api/portal/profile', requireAuth, asyncHandler(async (req: AuthedRequest, res) => {
     const db = getDb();
@@ -1150,8 +1171,19 @@ function escapeXml(value: string): string {
   // ==========================================
   // PANEL PENGURUS & ADMINISTRATOR (STAFF)
   // ==========================================
-  app.get('/api/admin/overview', requireStaff, (_req, res) => {
+  app.get('/api/admin/overview', requireStaff, asyncHandler(async (req: AuthedRequest, res) => {
+    await syncFromTursoIfNeeded();
     const db = getDb();
+    const staffUser = db.users.find(
+      (u) =>
+        u.id === req.authUser!.id &&
+        u.status !== 'nonaktif' &&
+        (u.role === 'pengurus' || u.role === 'admin')
+    );
+    if (!staffUser) {
+      res.status(403).json({ error: 'Akses ditolak. Fitur ini khusus Pengurus dan Administrator.' });
+      return;
+    }
     res.json({
       users: db.users.map(stripPassword),
       officers: db.officers,
@@ -1172,7 +1204,7 @@ function escapeXml(value: string): string {
       auditLogs: db.auditLogs,
       loginLogs: db.loginLogs || [],
     });
-  });
+  }));
 
   // 1. Manajemen Anggota & Pengguna
   app.post('/api/admin/users', requireStaff, asyncHandler(async (req: AuthedRequest, res) => {
@@ -2047,8 +2079,73 @@ function escapeXml(value: string): string {
     }
   });
 
-  app.listen(PORT, '0.0.0.0', () => {
-    console.log(`SPM Farmasi Server running on http://0.0.0.0:${PORT}`);
+  const httpServer = http.createServer(app);
+  const wss = new WebSocketServer({ server: httpServer, path: '/api/ws' });
+
+  interface AliveWebSocket extends WebSocket {
+    isAlive?: boolean;
+  }
+
+  wss.on('connection', (socket: AliveWebSocket) => {
+    socket.isAlive = true;
+    socket.on('pong', () => {
+      socket.isAlive = true;
+    });
+    try {
+      socket.send(
+        JSON.stringify({
+          type: 'db:hello',
+          revision: getDbRevision(),
+          at: formatNow(),
+        })
+      );
+    } catch {
+      // ignore closed socket on initial send
+    }
+  });
+
+  const unsubscribeDb = subscribeDbUpdates((event) => {
+    const serialized = JSON.stringify(event);
+    for (const client of wss.clients) {
+      if (client.readyState === WebSocket.OPEN) {
+        try {
+          client.send(serialized);
+        } catch {
+          // ignore send errors on closing clients
+        }
+      }
+    }
+  });
+
+  const wsHeartbeatTimer = setInterval(() => {
+    for (const client of wss.clients as Set<AliveWebSocket>) {
+      if (client.isAlive === false) {
+        client.terminate();
+        continue;
+      }
+      client.isAlive = false;
+      try {
+        client.ping();
+      } catch {
+        client.terminate();
+      }
+    }
+  }, 25000);
+
+  const tursoLiveSyncTimer = setInterval(() => {
+    if (wss.clients.size > 0 && isRemoteTursoConfigured()) {
+      syncFromTursoIfNeeded().catch(() => undefined);
+    }
+  }, 4000);
+
+  httpServer.on('close', () => {
+    clearInterval(wsHeartbeatTimer);
+    clearInterval(tursoLiveSyncTimer);
+    unsubscribeDb();
+  });
+
+  httpServer.listen(PORT, '0.0.0.0', () => {
+    console.log(`SPM Farmasi Server running on http://0.0.0.0:${PORT} (WebSocket /api/ws enabled)`);
   });
 }
 

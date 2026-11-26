@@ -34,12 +34,56 @@ const COLLECTION_TABLES: ReadonlyArray<{ key: CollectionKey; table: string }> = 
 ];
 
 const SETTINGS_TABLE = 'spm_settings';
+const SYNC_STATE_TABLE = 'spm_sync_state';
+const SYNC_STATE_ID = 'global';
+
+export interface DbUpdateEvent {
+  type: 'db:updated';
+  revision: number;
+  scopes: string[];
+  at: string;
+}
+
+type DbUpdateListener = (event: DbUpdateEvent) => void;
 
 let clientInstance: Client | null = null;
 let memoryDb: SpmDatabase | null = null;
 let initPromise: Promise<SpmDatabase> | null = null;
 let writeQueue: Promise<void> = Promise.resolve();
+let pendingWriteCount = 0;
+let currentRevision = 1;
+let lastRemoteSyncCheckAt = 0;
+let lastFullVerifyAt = 0;
+let activeSyncPromise: Promise<boolean> | null = null;
 const lastSavedHashes = new Map<string, string>();
+const dbUpdateListeners = new Set<DbUpdateListener>();
+
+export function subscribeDbUpdates(listener: DbUpdateListener): () => void {
+  dbUpdateListeners.add(listener);
+  return () => {
+    dbUpdateListeners.delete(listener);
+  };
+}
+
+export function getDbRevision(): number {
+  return currentRevision;
+}
+
+function emitDbUpdate(revision: number, scopes: string[], at: string): void {
+  const payload: DbUpdateEvent = {
+    type: 'db:updated',
+    revision,
+    scopes,
+    at,
+  };
+  for (const listener of dbUpdateListeners) {
+    try {
+      listener(payload);
+    } catch {
+      // ignore individual listener errors
+    }
+  }
+}
 
 export function isRemoteTursoConfigured(): boolean {
   const url = process.env.TURSO_DATABASE_URL?.trim();
@@ -228,6 +272,12 @@ async function ensureSchema(client: Client): Promise<void> {
       data TEXT NOT NULL,
       updated_at TEXT NOT NULL
     )`,
+    `CREATE TABLE IF NOT EXISTS ${SYNC_STATE_TABLE} (
+      id TEXT PRIMARY KEY,
+      revision INTEGER NOT NULL,
+      scopes TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    )`,
   ];
 
   for (const { table } of COLLECTION_TABLES) {
@@ -324,14 +374,78 @@ function buildPersistStatements(
   return { statements, pendingHashes };
 }
 
-async function flushToTurso(client: Client, db: SpmDatabase, forceAll = false): Promise<void> {
+async function readSyncState(client: Client): Promise<{ revision: number; scopes: string[]; updatedAt: string } | null> {
+  const res = await client.execute({
+    sql: `SELECT revision, scopes, updated_at FROM ${SYNC_STATE_TABLE} WHERE id = ? LIMIT 1`,
+    args: [SYNC_STATE_ID],
+  });
+  if (res.rows.length === 0) return null;
+  const row = res.rows[0];
+  let parsedScopes: string[] = [];
+  try {
+    const raw = JSON.parse(String(row.scopes || '[]'));
+    if (Array.isArray(raw)) {
+      parsedScopes = raw.filter((s): s is string => typeof s === 'string');
+    }
+  } catch {
+    parsedScopes = [];
+  }
+  return {
+    revision: Number(row.revision) || 1,
+    scopes: parsedScopes,
+    updatedAt: String(row.updated_at || formatNow()),
+  };
+}
+
+async function flushToTurso(
+  client: Client,
+  db: SpmDatabase,
+  forceAll = false,
+  emitEvent = true
+): Promise<string[]> {
   const { statements, pendingHashes } = buildPersistStatements(db, forceAll);
-  if (statements.length === 0) return;
+  if (statements.length === 0) return [];
+
+  const changedScopes = Array.from(pendingHashes.keys());
+  const nowStr = formatNow();
+  statements.push({
+    sql: `INSERT INTO ${SYNC_STATE_TABLE} (id, revision, scopes, updated_at)
+          VALUES (?, 1, ?, ?)
+          ON CONFLICT(id) DO UPDATE SET
+            revision = ${SYNC_STATE_TABLE}.revision + 1,
+            scopes = excluded.scopes,
+            updated_at = excluded.updated_at`,
+    args: [SYNC_STATE_ID, JSON.stringify(changedScopes), nowStr],
+  });
 
   await client.batch(statements, 'write');
   for (const [k, v] of pendingHashes.entries()) {
     lastSavedHashes.set(k, v);
   }
+
+  const syncState = await readSyncState(client).catch(() => null);
+  currentRevision = syncState ? syncState.revision : currentRevision + 1;
+  lastRemoteSyncCheckAt = Date.now();
+  lastFullVerifyAt = Date.now();
+
+  if (emitEvent) {
+    emitDbUpdate(currentRevision, changedScopes, syncState?.updatedAt || nowStr);
+  }
+  return changedScopes;
+}
+
+function collectChangedScopes(db: SpmDatabase): string[] {
+  const changed: string[] = [];
+  if (lastSavedHashes.get('settings') !== hashSerialized(JSON.stringify(db.settings))) {
+    changed.push('settings');
+  }
+  for (const { key } of COLLECTION_TABLES) {
+    const items = Array.isArray(db[key]) ? db[key] : [];
+    if (lastSavedHashes.get(key) !== hashSerialized(JSON.stringify(items))) {
+      changed.push(key);
+    }
+  }
+  return changed;
 }
 
 function snapshotCollectionHashes(db: SpmDatabase): void {
@@ -354,9 +468,21 @@ export async function initDb(): Promise<SpmDatabase> {
     if (existing) {
       const dirty = normalizeDatabase(existing);
       snapshotCollectionHashes(existing);
-      if (dirty) {
-        await flushToTurso(client, existing, true);
+      const syncState = await readSyncState(client).catch(() => null);
+      if (syncState) {
+        currentRevision = syncState.revision;
+      } else {
+        await client.execute({
+          sql: `INSERT OR IGNORE INTO ${SYNC_STATE_TABLE} (id, revision, scopes, updated_at) VALUES (?, ?, ?, ?)`,
+          args: [SYNC_STATE_ID, 1, '[]', formatNow()],
+        });
+        currentRevision = 1;
       }
+      if (dirty) {
+        await flushToTurso(client, existing, true, false);
+      }
+      lastRemoteSyncCheckAt = Date.now();
+      lastFullVerifyAt = Date.now();
       memoryDb = existing;
       return existing;
     }
@@ -387,7 +513,7 @@ export async function initDb(): Promise<SpmDatabase> {
     }
 
     normalizeDatabase(initialDb);
-    await flushToTurso(client, initialDb, true);
+    await flushToTurso(client, initialDb, true, false);
     memoryDb = initialDb;
     return initialDb;
   })();
@@ -408,12 +534,74 @@ export function getDb(): SpmDatabase {
 
 export function saveDb(db: SpmDatabase): Promise<void> {
   memoryDb = db;
-  const runWrite = writeQueue.then(async () => {
-    const client = getClient();
-    await flushToTurso(client, db, false);
-  });
+  pendingWriteCount += 1;
+  const runWrite = writeQueue
+    .then(async () => {
+      const client = getClient();
+      await flushToTurso(client, db, false, true);
+    })
+    .finally(() => {
+      pendingWriteCount = Math.max(0, pendingWriteCount - 1);
+    });
   writeQueue = runWrite.catch(() => undefined);
   return runWrite;
+}
+
+export async function syncFromTursoIfNeeded(force = false): Promise<boolean> {
+  if (!memoryDb || pendingWriteCount > 0) return false;
+  if (activeSyncPromise) return activeSyncPromise;
+
+  const now = Date.now();
+  if (!force && now - lastRemoteSyncCheckAt < 1500) {
+    return false;
+  }
+
+  activeSyncPromise = (async () => {
+    try {
+      if (pendingWriteCount > 0) return false;
+      const client = getClient();
+      lastRemoteSyncCheckAt = Date.now();
+
+      const syncState = await readSyncState(client);
+      const revisionChanged = Boolean(syncState && syncState.revision > currentRevision);
+      const needsFullVerify = force || Date.now() - lastFullVerifyAt >= 12000;
+
+      if (!revisionChanged && !needsFullVerify) {
+        return false;
+      }
+
+      lastFullVerifyAt = Date.now();
+      const remoteDb = await loadFromTurso(client);
+      if (!remoteDb || pendingWriteCount > 0) {
+        return false;
+      }
+
+      normalizeDatabase(remoteDb);
+      const changedScopes = collectChangedScopes(remoteDb);
+      if (!revisionChanged && changedScopes.length === 0) {
+        return false;
+      }
+
+      memoryDb = remoteDb;
+      snapshotCollectionHashes(remoteDb);
+      const effectiveScopes =
+        changedScopes.length > 0 ? changedScopes : syncState?.scopes || [];
+      currentRevision = syncState && syncState.revision > currentRevision
+        ? syncState.revision
+        : currentRevision + 1;
+
+      if (effectiveScopes.length > 0 || revisionChanged) {
+        emitDbUpdate(currentRevision, effectiveScopes, syncState?.updatedAt || formatNow());
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  })().finally(() => {
+    activeSyncPromise = null;
+  });
+
+  return activeSyncPromise;
 }
 
 export async function pingDb(): Promise<{ ok: boolean; mode: 'turso' | 'local-libsql' }> {

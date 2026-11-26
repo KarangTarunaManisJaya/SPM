@@ -33,6 +33,7 @@ import {
 } from 'lucide-react';
 import QRCode from 'qrcode';
 import { assetUrl } from '../../lib/assetUrl';
+import { subscribeRealtimeUpdates } from '../../lib/realtime';
 import {
   ResponsiveContainer,
   BarChart,
@@ -97,6 +98,22 @@ interface PortalSidebarAppProps {
   onLogout: () => void;
 }
 
+const PORTAL_REALTIME_SCOPES = [
+  'users',
+  'settings',
+  'departments',
+  'announcements',
+  'aspirations',
+  'complaints',
+  'consultations',
+  'polls',
+  'forumThreads',
+  'events',
+  'documents',
+  'dues',
+  'notifications',
+] as const;
+
 const PORTAL_MENU: { id: PortalTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
   { id: 'dashboard', label: 'Dashboard Anggota', icon: LayoutDashboard },
   { id: 'profil', label: 'Profil Saya', icon: User },
@@ -144,6 +161,7 @@ export const PortalSidebarApp: React.FC<PortalSidebarAppProps> = ({
   const streamRef = useRef<MediaStream | null>(null);
   const rafRef = useRef<number | null>(null);
   const mountedRef = useRef(true);
+  const initialWorkspaceLoadedRef = useRef(false);
   const verifyingQrRef = useRef(false);
   const lastScannedRef = useRef<{ payload: string; ts: number }>({ payload: '', ts: 0 });
 
@@ -343,31 +361,51 @@ export const PortalSidebarApp: React.FC<PortalSidebarAppProps> = ({
     verifyQrPayload(manualQrInput);
   };
 
-  const loadWorkspace = async () => {
+  const loadWorkspace = useCallback(async (silent = false) => {
     try {
-      setLoading(true);
+      if (!silent) {
+        setLoading(true);
+      }
       const data = await api.getPortalWorkspace();
+      if (!mountedRef.current) return;
       setWorkspace(data);
-      setProfileName(data.user.name);
-      setProfilePhone(data.user.phone);
-      setProfilePosition(data.user.positionTitle);
-      setProfileShift(data.user.shift);
-      setProfileDept(data.user.departmentId);
+      if (!silent || !initialWorkspaceLoadedRef.current) {
+        setProfileName(data.user.name);
+        setProfilePhone(data.user.phone);
+        setProfilePosition(data.user.positionTitle);
+        setProfileShift(data.user.shift);
+        setProfileDept(data.user.departmentId);
+        initialWorkspaceLoadedRef.current = true;
+      }
+      setError('');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Gagal memuat workspace anggota.');
+      if (!mountedRef.current) return;
+      if (!silent) {
+        setError(err instanceof Error ? err.message : 'Gagal memuat workspace anggota.');
+      }
     } finally {
-      setLoading(false);
+      if (!silent && mountedRef.current) {
+        setLoading(false);
+      }
     }
-  };
+  }, []);
 
   useEffect(() => {
     mountedRef.current = true;
-    loadWorkspace();
+    loadWorkspace(false);
+    const unsubscribe = subscribeRealtimeUpdates({
+      enabled: true,
+      scopes: PORTAL_REALTIME_SCOPES,
+      onUpdate: () => {
+        loadWorkspace(true);
+      },
+    });
     return () => {
       mountedRef.current = false;
+      unsubscribe();
       stopCamera();
     };
-  }, [stopCamera]);
+  }, [loadWorkspace, stopCamera]);
 
   useEffect(() => {
     if (activeTab !== 'kta' || ktaSubView !== 'scanner') {

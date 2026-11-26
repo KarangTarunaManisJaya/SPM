@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   LayoutDashboard,
   Users,
@@ -43,6 +43,7 @@ import {
 } from 'recharts';
 import { AnimatePresence, motion } from 'motion/react';
 import { AdminOverviewResponse, api, getStoredToken, resolveApiUrl } from '../../lib/api';
+import { subscribeRealtimeUpdates } from '../../lib/realtime';
 import { Department, PublicUser } from '../../types/spm';
 import { AdminDepartments } from './AdminDepartments';
 import { AdminMembersOrg } from './AdminMembersOrg';
@@ -590,28 +591,42 @@ export const AdminSidebarApp: React.FC<AdminSidebarAppProps> = ({
   const [targetError, setTargetError] = useState('');
   const [targetNotice, setTargetNotice] = useState('');
 
-  const loadData = async () => {
+  const loadData = useCallback(async (silent = false) => {
     try {
-      setLoading(true);
+      if (!silent) {
+        setLoading(true);
+      }
       const res = await api.getAdminOverview();
       setData(res);
+      setError('');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Gagal memuat panel pengurus.');
+      if (!silent) {
+        setError(err instanceof Error ? err.message : 'Gagal memuat panel pengurus.');
+      }
     } finally {
-      setLoading(false);
+      if (!silent) {
+        setLoading(false);
+      }
     }
-  };
-
-  useEffect(() => {
-    loadData();
   }, []);
 
   useEffect(() => {
+    loadData(false);
+    return subscribeRealtimeUpdates({
+      enabled: true,
+      onUpdate: () => {
+        loadData(true);
+      },
+    });
+  }, [loadData]);
+
+  useEffect(() => {
+    if (editingTarget) return;
     const savedTarget = data?.settings?.monthlyMemberGrowthTarget;
     if (typeof savedTarget === 'number' && savedTarget > 0) {
       setTargetInput(String(savedTarget));
     }
-  }, [data?.settings?.monthlyMemberGrowthTarget]);
+  }, [data?.settings?.monthlyMemberGrowthTarget, editingTarget]);
 
   useEffect(() => {
     if (!selectedGrowthPoint) return;
