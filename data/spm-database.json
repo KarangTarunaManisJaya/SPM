@@ -1,0 +1,1642 @@
+{
+  "users": [
+    {
+      "id": "usr-superadmin",
+      "memberId": "SPM-ADM-0000",
+      "nik": "00000001",
+      "username": "Administrator",
+      "name": "Administrator",
+      "email": "administrator@spmfarmasi.or.id",
+      "password": "scrypt$a1755f6bc218058ce5aa73e91dfd12f5$33e97eafa1b77d044f49d8ef66db6a699009b4cee1f88e45f14b780e1a6d39e689f1b24efb613f644579cdddcd3cfede6d15a2e0bd0497302b561061c570dcc4",
+      "role": "admin",
+      "departmentId": "dept-24",
+      "positionTitle": "Administrator Utama Sistem (Full Access)",
+      "shift": "Non-Shift (Office)",
+      "phone": "0811-9001-0000",
+      "joinDate": "2018-01-01",
+      "status": "aktif"
+    },
+    {
+      "id": "usr-admin",
+      "memberId": "SPM-FRM-0001",
+      "nik": "10010001",
+      "name": "H. Ahmad Subarkah",
+      "email": "admin@spmfarmasi.or.id",
+      "password": "scrypt$e286b4e4fa4d62a0008a826f7c7323fa$d1948706b55267cb133cd7b28508d176530751af24d7726ec311aa479b2dd1e385b862eaed01571a51e7e71b91bfb1ebb13a5e69b32e1678380b45a69376aa5f",
+      "role": "admin",
+      "departmentId": "dept-3",
+      "positionTitle": "Ketua Umum & Administrator Sistem",
+      "shift": "Non-Shift (Office)",
+      "phone": "0811-9001-0001",
+      "joinDate": "2018-03-12",
+      "status": "aktif",
+      "avatarUrl": "/src/assets/images/spm_ketua_portrait_1795078412954.jpg"
+    },
+    {
+      "id": "usr-pengurus",
+      "memberId": "SPM-FRM-0014",
+      "nik": "10010014",
+      "name": "Ratna Puspita, S.H.",
+      "email": "pengurus@spmfarmasi.or.id",
+      "password": "scrypt$41e73eb624fb178dd6533c3fcf3b6c5a$e5e2c9e0c0f95cd2ef9f64b78f9382563540a2dd4a82e02119aecbd19737a9622b341b258db2e236ec226af81bba329565e3653bbdf95a9055f150468fc9cccd",
+      "role": "pengurus",
+      "departmentId": "dept-5",
+      "positionTitle": "Sekretaris Jenderal & Bidang Advokasi",
+      "shift": "Non-Shift (Office)",
+      "phone": "0812-9002-0014",
+      "joinDate": "2019-07-01",
+      "status": "aktif"
+    },
+    {
+      "id": "usr-anggota",
+      "memberId": "SPM-FRM-0248",
+      "nik": "10020248",
+      "name": "Bagas Prasetyo",
+      "email": "anggota@spmfarmasi.or.id",
+      "password": "scrypt$82444dcfd587cffe3db509babd6badea$d37fb8d13c7aad132e46a6401585656eafed3e93da80be416bb6e947154d97252167b78be5e2a1b99a473a0509eb24c83c962160ecd1ec9665acac8a3784270b",
+      "role": "anggota",
+      "departmentId": "dept-3",
+      "positionTitle": "Operator Senior Lini Steril",
+      "shift": "Shift 1 (Pagi)",
+      "phone": "0813-7721-0248",
+      "joinDate": "2022-01-15",
+      "status": "aktif"
+    },
+    {
+      "id": "usr-4",
+      "memberId": "SPM-FRM-0312",
+      "nik": "10020312",
+      "name": "Dewi Anggraini",
+      "email": "dewi.qc@spmfarmasi.or.id",
+      "password": "scrypt$4cdea8de496a113c6365563486c1ecf9$7904ef489705e532aaf754775e5cd642c2e866e6b964e728a1f732edfecb87c5e3ab3fdf3b522ffb5250acdc9a5fde3fe66639f81ea725e4a33de95b28824506",
+      "role": "anggota",
+      "departmentId": "dept-4",
+      "positionTitle": "Analis Instrumen QC",
+      "shift": "Shift 2 (Siang)",
+      "phone": "0812-4411-0312",
+      "joinDate": "2021-05-10",
+      "status": "aktif"
+    },
+    {
+      "id": "usr-5",
+      "memberId": "SPM-FRM-0405",
+      "nik": "10020405",
+      "name": "Slamet Riyadi",
+      "email": "slamet.mnt@spmfarmasi.or.id",
+      "password": "scrypt$4526f54be1abfb0a7d85ae6abe97f0b1$2230294cb5f033c82eaf89aa81add06c77326b2f3bc37af36ee07c5ae2c13b0ebb8f16f1cb690e7a7bf1e157cadaa72feb1aee2ab4e02796685d74f17bc0374d",
+      "role": "pengurus",
+      "departmentId": "dept-8",
+      "positionTitle": "Teknisi Mesin Blister & Koordinator Maintenance",
+      "shift": "Shift 1 (Pagi)",
+      "phone": "0813-5520-0405",
+      "joinDate": "2020-02-20",
+      "status": "aktif"
+    },
+    {
+      "id": "usr-6",
+      "memberId": "SPM-FRM-0519",
+      "nik": "10020519",
+      "name": "apt. Putri Maharani",
+      "email": "putri.reg@spmfarmasi.or.id",
+      "password": "scrypt$d39dd6e7aa66c66fb51569ea3f33b644$1c46f342506c54a3ed4549dba9283ace2f19cdd193a673ca33a56af1f0f3b75c30a8a5edb3e0955301f58cb101600ebaabd9b501057453703aa63d7b5dab234f",
+      "role": "anggota",
+      "departmentId": "dept-13",
+      "positionTitle": "Spesialis Registrasi BPOM",
+      "shift": "Non-Shift (Office)",
+      "phone": "0815-8830-0519",
+      "joinDate": "2023-04-03",
+      "status": "pending"
+    }
+  ],
+  "officers": [
+    {
+      "id": "off-1",
+      "name": "H. Ahmad Subarkah",
+      "position": "Ketua",
+      "period": "2024–2027",
+      "isCurrent": true,
+      "responsibilities": "Memimpin organisasi SPM Farmasi secara menyeluruh, mewakili serikat dalam perundingan PKB tingkat manajemen puncak dan forum tripartit.",
+      "photoUrl": "/src/assets/images/spm_ketua_portrait_1795078412954.jpg",
+      "email": "ketua@spmfarmasi.or.id",
+      "orderIndex": 1
+    },
+    {
+      "id": "off-2",
+      "name": "Bambang Sutrisno",
+      "position": "Wakil Ketua",
+      "period": "2024–2027",
+      "isCurrent": true,
+      "responsibilities": "Mengkoordinasikan konsolidasi 24 departemen produksi dan pendukung serta memimpin tim pengawasan pelaksanaan PKB di lapangan.",
+      "email": "waketua@spmfarmasi.or.id",
+      "orderIndex": 2
+    },
+    {
+      "id": "off-3",
+      "name": "Ratna Puspita, S.H.",
+      "position": "Sekretaris",
+      "period": "2024–2027",
+      "isCurrent": true,
+      "responsibilities": "Mengelola kesekretariatan, risalah rapat resmi, arsip hukum ketenagakerjaan, serta korespondensi bipartit dan Disnaker.",
+      "email": "sekretaris@spmfarmasi.or.id",
+      "orderIndex": 3
+    },
+    {
+      "id": "off-4",
+      "name": "Dimas Pratama",
+      "position": "Wakil Sekretaris",
+      "period": "2024–2027",
+      "isCurrent": true,
+      "responsibilities": "Mengelola sistem informasi keanggotaan digital, publikasi berita organisasi, serta administrasi pendataan anggota baru.",
+      "email": "wasek@spmfarmasi.or.id",
+      "orderIndex": 4
+    },
+    {
+      "id": "off-5",
+      "name": "Haryanto Tan",
+      "position": "Bendahara",
+      "period": "2024–2027",
+      "isCurrent": true,
+      "responsibilities": "Bertanggung jawab atas tata kelola kas organisasi, verifikasi iuran bulanan anggota, dan penyusunan laporan keuangan triwulanan.",
+      "email": "bendahara@spmfarmasi.or.id",
+      "orderIndex": 5
+    },
+    {
+      "id": "off-6",
+      "name": "Melati Sari",
+      "position": "Wakil Bendahara",
+      "period": "2024–2027",
+      "isCurrent": true,
+      "responsibilities": "Mengelola pencairan dana solidaritas sosial, santunan duka/sakit anggota, serta audit rekening operasional sekretariat.",
+      "email": "wabendum@spmfarmasi.or.id",
+      "orderIndex": 6
+    },
+    {
+      "id": "off-7",
+      "name": "Ir. Bagus Santoso",
+      "position": "Kepala Bidang",
+      "division": "Bidang K3, Lingkungan & Kesejahteraan",
+      "period": "2024–2027",
+      "isCurrent": true,
+      "responsibilities": "Mengawal standar keselamatan laboratorium & pabrik farmasi, penggunaan APD B3, dan evaluasi fasilitas kesehatan pekerja.",
+      "email": "k3@spmfarmasi.or.id",
+      "orderIndex": 7
+    },
+    {
+      "id": "off-8",
+      "name": "Dewi Anggraini",
+      "position": "Kepala Bidang",
+      "division": "Bidang Pendidikan & Pengkaderan",
+      "period": "2024–2027",
+      "isCurrent": true,
+      "responsibilities": "Merancang seminar hukum ketenagakerjaan, pelatihan negosiasi perwakilan departemen, dan literasi hak pekerja farmasi.",
+      "email": "diklat@spmfarmasi.or.id",
+      "orderIndex": 8
+    },
+    {
+      "id": "off-9",
+      "name": "Slamet Riyadi",
+      "position": "Anggota Pengurus",
+      "division": "Advokasi & Hubungan Industrial",
+      "period": "2024–2027",
+      "isCurrent": true,
+      "responsibilities": "Pendampingan anggota pada sesi klarifikasi internal, mediasi perselisihan shift/lembur, dan pengawasan kontrak kerja.",
+      "email": "advokasi@spmfarmasi.or.id",
+      "orderIndex": 9
+    },
+    {
+      "id": "off-hist-1",
+      "name": "Drs. Hendro Wibowo",
+      "position": "Ketua",
+      "period": "2021–2024",
+      "isCurrent": false,
+      "responsibilities": "Memimpin perundingan PKB periode III dan memperjuangkan tunjangan risiko bahan kimia aktif untuk unit QC/R&D.",
+      "email": "arsip.ketua21@spmfarmasi.or.id",
+      "orderIndex": 1
+    },
+    {
+      "id": "off-hist-2",
+      "name": "H. Ahmad Subarkah",
+      "position": "Sekretaris",
+      "period": "2021–2024",
+      "isCurrent": false,
+      "responsibilities": "Menyusun pemutakhiran AD/ART tahun 2022 dan membangun sistem pendataan anggota lintas 24 departemen.",
+      "email": "arsip.sek21@spmfarmasi.or.id",
+      "orderIndex": 2
+    }
+  ],
+  "departments": [
+    {
+      "id": "dept-1",
+      "code": "HRD",
+      "name": "HRD",
+      "category": "Korporat & Pendukung",
+      "coordinatorName": "Rina Kurniasih",
+      "coordinatorPhone": "0812-8801-1001",
+      "representativeName": "Dedi Prasetyo",
+      "baseMemberCount": 28,
+      "active": true,
+      "description": "Divisi pengembangan sumber daya manusia, rekrutmen, pelatihan kompetensi, dan hubungan industrial internal.",
+      "workPrograms": [
+        "Sinkronisasi sosialisasi PKB untuk karyawan baru",
+        "Pemantauan keterbukaan penilaian kinerja tahunan"
+      ],
+      "laborIssuesSummary": "Penyelarasan SOP cuti tahunan dan jadwal pelatihan wajib di luar jam kerja."
+    },
+    {
+      "id": "dept-2",
+      "code": "GA",
+      "name": "General Affairs (GA)",
+      "category": "Korporat & Pendukung",
+      "coordinatorName": "Hendra Wijaya",
+      "coordinatorPhone": "0812-8801-1002",
+      "representativeName": "Siti Aminah",
+      "baseMemberCount": 34,
+      "active": true,
+      "description": "Pengelolaan fasilitas pabrik, kantin, transportasi antar-jemput karyawan, dan pemeliharaan gedung perkantoran.",
+      "workPrograms": [
+        "Audit kelayakan menu & sanitasi kantin pabrik setiap kuartal",
+        "Evaluasi rute bus jemputan shift malam"
+      ],
+      "laborIssuesSummary": "Penambahan titik jemputan bus karyawan area Cikarang Utara dan perbaikan loker."
+    },
+    {
+      "id": "dept-3",
+      "code": "PROD",
+      "name": "Production",
+      "category": "Operasional & Produksi",
+      "coordinatorName": "Bambang Sutrisno",
+      "coordinatorPhone": "0812-8801-1003",
+      "representativeName": "Agus Salim",
+      "baseMemberCount": 245,
+      "active": true,
+      "description": "Lini manufaktur sediaan tablet, kapsul, sirup, dan injeksi steril sesuai standar CPOB (Cara Pembuatan Obat yang Baik).",
+      "workPrograms": [
+        "Pemantauan tunjangan kerja ruang steril & shift malam",
+        "Ergonomi kerja lini pengemasan primer"
+      ],
+      "laborIssuesSummary": "Distribusi jam lembur akhir pekan yang merata antar regu Shift 1, 2, dan 3."
+    },
+    {
+      "id": "dept-4",
+      "code": "QC",
+      "name": "Quality Control (QC)",
+      "category": "Kualitas & Riset",
+      "coordinatorName": "Dewi Anggraini",
+      "coordinatorPhone": "0812-8801-1004",
+      "representativeName": "Farhan Hakim",
+      "baseMemberCount": 78,
+      "active": true,
+      "description": "Pengujian mutu bahan baku, produk antara, hingga produk jadi menggunakan instrumen HPLC, GC, dan spektrofotometri.",
+      "workPrograms": [
+        "Pemeriksaan rutin kadar paparan pelarut organik (B3) di ruang instrumen",
+        "Pelatihan keselamatan laboratorium"
+      ],
+      "laborIssuesSummary": "Usulan penambahan alat pelindung pernapasan standar N95/respirator dan pemeriksaan kesehatan berkala 6 bulanan."
+    },
+    {
+      "id": "dept-5",
+      "code": "QA",
+      "name": "Quality Assurance (QA)",
+      "category": "Kualitas & Riset",
+      "coordinatorName": "Nadia Kusuma",
+      "coordinatorPhone": "0812-8801-1005",
+      "representativeName": "Taufik Hidayat",
+      "baseMemberCount": 52,
+      "active": true,
+      "description": "Penjaminan mutu menyeluruh, inspeksi diri CPOB, penanganan deviasi, CAPA, dan pelulusan batch produksi.",
+      "workPrograms": [
+        "Distribusi beban kerja audit internal antar tim QA",
+        "Fleksibilitas kompensasi saat pendampingan audit BPOM"
+      ],
+      "laborIssuesSummary": "Pengaturan jam istirahat pengganti saat jadwal inspeksi mendadak berlangsung."
+    },
+    {
+      "id": "dept-6",
+      "code": "RND",
+      "name": "Research & Development (R&D)",
+      "category": "Kualitas & Riset",
+      "coordinatorName": "Dr. Arif Rahman",
+      "coordinatorPhone": "0812-8801-1006",
+      "representativeName": "Maya Putri",
+      "baseMemberCount": 41,
+      "active": true,
+      "description": "Formulasi produk farmasi baru, uji stabilitas dipercepat, dan transfer teknologi ke skala produksi komersial.",
+      "workPrograms": [
+        "Perlindungan hak kekayaan intelektual & insentif inovator formulasi",
+        "Keselamatan penanganan bahan aktif poten tinggi"
+      ],
+      "laborIssuesSummary": "Kejelasan insentif paten dan dukungan dana sertifikasi profesi apoteker industri."
+    },
+    {
+      "id": "dept-7",
+      "code": "ENG",
+      "name": "Engineering",
+      "category": "Teknik & Logistik",
+      "coordinatorName": "Wahyu Nugroho",
+      "coordinatorPhone": "0812-8801-1007",
+      "representativeName": "Eko Santoso",
+      "baseMemberCount": 46,
+      "active": true,
+      "description": "Perancangan sistem utilitas farmasi (HVAC, Purified Water, Compressed Air) serta proyek ekspansi fasilitas pabrik.",
+      "workPrograms": [
+        "Sertifikasi kompetensi K3 Listrik dan Bejana Tekan",
+        "Pengaturan jadwal piket siaga akhir pekan"
+      ],
+      "laborIssuesSummary": "Standarisasi tunjangan on-call teknisi utilitas di luar jam operasional reguler."
+    },
+    {
+      "id": "dept-8",
+      "code": "MNT",
+      "name": "Maintenance",
+      "category": "Teknik & Logistik",
+      "coordinatorName": "Slamet Riyadi",
+      "coordinatorPhone": "0812-8801-1008",
+      "representativeName": "Joko Susilo",
+      "baseMemberCount": 64,
+      "active": true,
+      "description": "Pemeliharaan preventif dan korektif mesin cetak tablet, blister, filling steril, dan infrastruktur mekanik pabrik.",
+      "workPrograms": [
+        "Kelengkapan APD mekanik dan prosedur LOTO (Lock Out Tag Out)",
+        "Upgrading keterampilan otomasi PLC"
+      ],
+      "laborIssuesSummary": "Ketersediaan suku cadang keselamatan dan batas aman durasi lembur perbaikan mesin darurat."
+    },
+    {
+      "id": "dept-9",
+      "code": "WH",
+      "name": "Warehouse",
+      "category": "Teknik & Logistik",
+      "coordinatorName": "Rudi Hartono",
+      "coordinatorPhone": "0812-8801-1009",
+      "representativeName": "Yusuf Maulana",
+      "baseMemberCount": 72,
+      "active": true,
+      "description": "Penyimpanan bahan baku, kemasan, dan produk jadi termasuk pengelolaan rantai dingin (cold chain storage).",
+      "workPrograms": [
+        "Tunjangan suhu dingin untuk operator cold room (2–8°C)",
+        "Pemeliharaan berkala armada forklift elektrik"
+      ],
+      "laborIssuesSummary": "Penambahan jaket termal standar untuk tim bongkar muat gudang dingin dan rotasi tugas tiap 2 jam."
+    },
+    {
+      "id": "dept-10",
+      "code": "PROC",
+      "name": "Purchasing / Procurement",
+      "category": "Korporat & Pendukung",
+      "coordinatorName": "Lina Marlina",
+      "coordinatorPhone": "0812-8801-1010",
+      "representativeName": "Budi Setiawan",
+      "baseMemberCount": 22,
+      "active": true,
+      "description": "Pengadaan bahan aktif farmasi (API), eksipien, material pengemasan, dan barang operasional dari pemasok tersertifikasi.",
+      "workPrograms": [
+        "Perlindungan hukum staf pengadaan dari konflik kepentingan vendor",
+        "Peningkatan pelatihan negosiasi strategis"
+      ],
+      "laborIssuesSummary": "Keseimbangan beban kerja saat proses tender akhir tahun berlangsung."
+    },
+    {
+      "id": "dept-11",
+      "code": "SCM",
+      "name": "Supply Chain",
+      "category": "Teknik & Logistik",
+      "coordinatorName": "Andi Permana",
+      "coordinatorPhone": "0812-8801-1011",
+      "representativeName": "Citra Lestari",
+      "baseMemberCount": 29,
+      "active": true,
+      "description": "Koordinasi rantai pasok hulu hingga hilir guna menjamin ketersediaan obat di seluruh wilayah distribusi nasional.",
+      "workPrograms": [
+        "Optimalisasi sistem ERP tanpa beban lembur administratif berlebih",
+        "Evaluasi KPI berimbang"
+      ],
+      "laborIssuesSummary": "Keterlambatan konfirmasi jadwal pengiriman vendor yang berdampak pada jam kerja akhir bulan."
+    },
+    {
+      "id": "dept-12",
+      "code": "PPIC",
+      "name": "PPIC",
+      "category": "Operasional & Produksi",
+      "coordinatorName": "Sari Indah",
+      "coordinatorPhone": "0812-8801-1012",
+      "representativeName": "Reza Pahlevi",
+      "baseMemberCount": 26,
+      "active": true,
+      "description": "Perencanaan jadwal induk produksi dan pengendalian persediaan material agar target produksi berjalan tepat waktu.",
+      "workPrograms": [
+        "Sinkronisasi jadwal PPIC dengan kapasitas tenaga kerja produksi",
+        "Pelatihan analitik perencanaan permintaan"
+      ],
+      "laborIssuesSummary": "Koordinasi perubahan jadwal mendadak antar lini agar tidak memberatkan operator shift."
+    },
+    {
+      "id": "dept-13",
+      "code": "REG",
+      "name": "Regulatory Affairs",
+      "category": "Kualitas & Riset",
+      "coordinatorName": "apt. Putri Maharani",
+      "coordinatorPhone": "0812-8801-1013",
+      "representativeName": "Niken Larasati",
+      "baseMemberCount": 19,
+      "active": true,
+      "description": "Registrasi izin edar obat ke BPOM, pembaruan sertifikat halal, dan kepatuhan regulasi farmasi nasional maupun ekspor.",
+      "workPrograms": [
+        "Dukungan biaya perpanjangan STRA/SIPA bagi apoteker",
+        "Penyesuaian tunjangan fungsional regulasi"
+      ],
+      "laborIssuesSummary": "Batas waktu unggah dokumen e-Registrasi BPOM yang kerap menuntut kesiapan di akhir pekan."
+    },
+    {
+      "id": "dept-14",
+      "code": "FIN",
+      "name": "Finance & Accounting",
+      "category": "Korporat & Pendukung",
+      "coordinatorName": "Haryanto Tan",
+      "coordinatorPhone": "0812-8801-1014",
+      "representativeName": "Melati Sari",
+      "baseMemberCount": 31,
+      "active": true,
+      "description": "Pengelolaan akuntansi keuangan, perpajakan, penggajian karyawan, serta audit keuangan internal perusahaan.",
+      "workPrograms": [
+        "Pengaturan kompensasi lembur periode tutup buku bulanan (closing)",
+        "Transparansi pemotongan iuran anggota via payroll"
+      ],
+      "laborIssuesSummary": "Kelelahan kerja saat tutup buku kuartalan dan tahunan memerlukan dukungan tenaga bantu atau kompensasi yang adil."
+    },
+    {
+      "id": "dept-15",
+      "code": "IT",
+      "name": "Information Technology",
+      "category": "Korporat & Pendukung",
+      "coordinatorName": "Dimas Pratama",
+      "coordinatorPhone": "0812-8801-1015",
+      "representativeName": "Kevin Wijaya",
+      "baseMemberCount": 24,
+      "active": true,
+      "description": "Pemeliharaan infrastruktur jaringan, keamanan siber, sistem ERP/MES farmasi, dan dukungan perangkat kerja karyawan.",
+      "workPrograms": [
+        "Pengaturan rotasi piket dukungan teknis (on-call support) sistem 24 jam",
+        "Subsidi sertifikasi IT profesional"
+      ],
+      "laborIssuesSummary": "Kejelasan hak istirahat setelah penanganan insiden server di luar jam kerja."
+    },
+    {
+      "id": "dept-16",
+      "code": "SAL",
+      "name": "Sales & Marketing",
+      "category": "Korporat & Pendukung",
+      "coordinatorName": "Robby Gunawan",
+      "coordinatorPhone": "0812-8801-1016",
+      "representativeName": "Anita Wijaya",
+      "baseMemberCount": 86,
+      "active": true,
+      "description": "Pemasaran produk etikal dan OTC ke rumah sakit, apotek, dan mitra distribusi di seluruh Indonesia.",
+      "workPrograms": [
+        "Transparansi skema insentif target penjualan dan klaim perjalanan dinas",
+        "Perlindungan asuransi kecelakaan lalu lintas tim lapangan"
+      ],
+      "laborIssuesSummary": "Kecepatan pencairan penggantian biaya operasional lapangan (reimbursement) maksimal 7 hari kerja."
+    },
+    {
+      "id": "dept-17",
+      "code": "DIST",
+      "name": "Distribution & Logistics",
+      "category": "Teknik & Logistik",
+      "coordinatorName": "Fajar Sidik",
+      "coordinatorPhone": "0812-8801-1017",
+      "representativeName": "Guntur Wibowo",
+      "baseMemberCount": 54,
+      "active": true,
+      "description": "Pengiriman produk farmasi dengan kendaraan terkontrol suhu menuju cabang distributor dan fasilitas kesehatan.",
+      "workPrograms": [
+        "Audit kelaikan kendaraan ekspedisi dan batas jam mengemudi aman",
+        "Tunjangan makan perjalanan luar kota"
+      ],
+      "laborIssuesSummary": "Waktu tunggu bongkar muat di pelabuhan/hub cabang yang sering melewati jam kerja standar."
+    },
+    {
+      "id": "dept-18",
+      "code": "EHS",
+      "name": "EHS / HSE",
+      "category": "Operasional & Produksi",
+      "coordinatorName": "Ir. Bagus Santoso",
+      "coordinatorPhone": "0812-8801-1018",
+      "representativeName": "Ratna Dewi",
+      "baseMemberCount": 21,
+      "active": true,
+      "description": "Pengelolaan Keselamatan, Kesehatan Kerja, Lingkungan (K3L), serta instalasi pengolahan air limbah (IPAL) farmasi.",
+      "workPrograms": [
+        "Pembentukan komite bersama P2K3 antara manajemen dan serikat pekerja",
+        "Simulasi tanggap darurat kimia tahunan"
+      ],
+      "laborIssuesSummary": "Kewenangan penghentian sementara lini kerja apabila ditemukan kondisi tidak aman tanpa sanksi bagi pelapor."
+    },
+    {
+      "id": "dept-19",
+      "code": "MICRO",
+      "name": "Microbiology",
+      "category": "Kualitas & Riset",
+      "coordinatorName": "Siti Nurhaliza",
+      "coordinatorPhone": "0812-8801-1019",
+      "representativeName": "Adi Saputra",
+      "baseMemberCount": 33,
+      "active": true,
+      "description": "Uji sterilitas, endotoksin, pemantauan lingkungan ruang bersih (environmental monitoring), dan potensi antibiotik.",
+      "workPrograms": [
+        "Pemeliharaan rutin Biosafety Cabinet dan fasilitas dekontaminasi",
+        "Vaksinasi berkala bagi analis mikrobiologi"
+      ],
+      "laborIssuesSummary": "Jadwal kerja pengambilan sampel lingkungan produksi pada akhir pekan atau saat pergantian shift."
+    },
+    {
+      "id": "dept-20",
+      "code": "VAL",
+      "name": "Validation",
+      "category": "Kualitas & Riset",
+      "coordinatorName": "Yoga Aditya",
+      "coordinatorPhone": "0812-8801-1020",
+      "representativeName": "Wulan Sari",
+      "baseMemberCount": 25,
+      "active": true,
+      "description": "Kualifikasi peralatan produksi, validasi proses, validasi pembersihan, dan validasi sistem komputerisasi (CSV).",
+      "workPrograms": [
+        "Penjadwalan protokol kualifikasi saat shutdown mesin terencana",
+        "Insentif uji performa lapangan"
+      ],
+      "laborIssuesSummary": "Kompensasi waktu istirahat untuk tim yang melakukan kualifikasi thermal mapping selama 24 jam."
+    },
+    {
+      "id": "dept-21",
+      "code": "PKG",
+      "name": "Packaging",
+      "category": "Operasional & Produksi",
+      "coordinatorName": "Sri Wahyuni",
+      "coordinatorPhone": "0812-8801-1021",
+      "representativeName": "Eka Prasetya",
+      "baseMemberCount": 118,
+      "active": true,
+      "description": "Pengemasan sekunder, pelabelan serialisasi track-and-trace BPOM, serta penyegelan produk jadi sebelum pelulusan.",
+      "workPrograms": [
+        "Rotasi posisi kerja berdiri-duduk guna mencegah kelelahan otot",
+        "Pelatihan operasional mesin pelabelan otomatis"
+      ],
+      "laborIssuesSummary": "Kesejahteraan pekerja kontrak di lini pengemasan musiman serta peluang pengangkatan karyawan tetap."
+    },
+    {
+      "id": "dept-22",
+      "code": "LAB",
+      "name": "Laboratory",
+      "category": "Kualitas & Riset",
+      "coordinatorName": "Rizky Ramadhan",
+      "coordinatorPhone": "0812-8801-1022",
+      "representativeName": "Indah Permata",
+      "baseMemberCount": 44,
+      "active": true,
+      "description": "Fasilitas laboratorium terpadu untuk kalibrasi alat ukur kimia-fisika, preparasi reagen, dan pengujian air murni.",
+      "workPrograms": [
+        "Penyediaan fasilitas cuci mata darurat (eyewash) & shower di setiap koridor lab",
+        "Tunjangan risiko bahan kimia"
+      ],
+      "laborIssuesSummary": "Peningkatan sistem ventilasi fume hood di ruang preparasi asam kuat."
+    },
+    {
+      "id": "dept-23",
+      "code": "SEC",
+      "name": "Security",
+      "category": "Korporat & Pendukung",
+      "coordinatorName": "Kompol (Purn) Sujatmiko",
+      "coordinatorPhone": "0812-8801-1023",
+      "representativeName": "Darmawan",
+      "baseMemberCount": 48,
+      "active": true,
+      "description": "Pengamanan aset pabrik, pengawasan akses keluar masuk area terlarang CPOB, dan pengendalian tanggap darurat.",
+      "workPrograms": [
+        "Penyesuaian pola 3 shift 4 regu agar jam istirahat mingguan terpenuhi",
+        "Kelayakan pos jaga berpendingin"
+      ],
+      "laborIssuesSummary": "Kelebihan jam kerja pada jadwal pergantian regu dan kesetaraan tunjangan hari raya."
+    },
+    {
+      "id": "dept-24",
+      "code": "ADM",
+      "name": "Administration",
+      "category": "Korporat & Pendukung",
+      "coordinatorName": "Kartika Dewi",
+      "coordinatorPhone": "0812-8801-1024",
+      "representativeName": "Nanda Putra",
+      "baseMemberCount": 35,
+      "active": true,
+      "description": "Tata kelola dokumentasi, arsip mutu, korespondensi korporat, dan layanan administrasi perkantoran lintas unit.",
+      "workPrograms": [
+        "Digitalisasi arsip dokumen guna mengurangi lembur administrasi manual",
+        "Pelatihan manajemen dokumen elektronik"
+      ],
+      "laborIssuesSummary": "Pemerataan beban tugas dukungan lintas departemen dan kejelasan jenjang karier staf administrasi."
+    }
+  ],
+  "news": [
+    {
+      "id": "news-1",
+      "title": "Kesepakatan Awal Perundingan PKB 2026–2028: Penyesuaian Tunjangan Shift dan Risiko Lab Farmasi",
+      "category": "Informasi Perundingan",
+      "summary": "Tim perunding SPM Farmasi dan Manajemen mencapai kesepahaman awal terkait peningkatan indeks tunjangan kerja malam serta fasilitas proteksi lab QC/Microbiology.",
+      "content": "Pada rapat LKS Bipartit putaran keempat yang berlangsung di Aula Utama Pabrik, Tim Perunding Serikat Pekerja Mandiri (SPM) bersama perwakilan manajemen telah menandatangani berita acara kesepakatan awal untuk tiga pasal krusial dalam rancangan Perjanjian Kerja Bersama (PKB) periode 2026–2028.\n\nPoin pertama mencakup penyesuaian tunjangan shift malam sebesar 14% untuk seluruh lini Production, Packaging, Warehouse, dan Security yang bertugas antara pukul 22.00 hingga 06.00 WIB. Poin kedua menetapkan pemeriksaan kesehatan khusus (MCU toksikologi) dua kali setahun bagi pekerja di unit QC, Laboratory, Microbiology, dan R&D yang menangani pelarut organik dan bahan aktif poten tinggi.\n\nKetua SPM H. Ahmad Subarkah menegaskan bahwa seluruh draf pasal akan disosialisasikan melalui koordinator 24 departemen sebelum disahkan pada Musyawarah Anggota bulan depan.",
+      "author": "Tim Humas & Perundingan SPM",
+      "publishedAt": "2026-11-15",
+      "readTime": "4 mnt baca",
+      "imageUrl": "/src/assets/images/spm_negotiation_meeting_1795078412688.jpg",
+      "featured": true
+    },
+    {
+      "id": "news-2",
+      "title": "Pelatihan Advokasi & Literasi Hukum Ketenagakerjaan bagi 24 Koordinator Departemen",
+      "category": "Dokumentasi Kegiatan",
+      "summary": "Sebanyak 48 koordinator dan perwakilan departemen mengikuti workshop intensif tata cara pendampingan bipartit dan pembacaan slip lembur sesuai peraturan terbaru.",
+      "content": "Bidang Pendidikan dan Pengkaderan SPM sukses menyelenggarakan lokakarya hukum ketenagakerjaan selama satu hari penuh di Pusat Pelatihan Sekretariat.\n\nMateri difokuskan pada perhitungan upah lembur hari kerja dan hari libur nasional, mekanisme penyelesaian keluh kesah berjenjang, serta hak pekerja kontrak (PKWT) dalam memperoleh uang kompensasi masa kerja.\n\nSetiap koordinator kini dibekali buku saku advokasi dan akses langsung ke modul Konsultasi di Portal Anggota agar respons pengaduan dapat ditangani maksimal dalam 2x24 jam.",
+      "author": "Bidang Diklat SPM",
+      "publishedAt": "2026-11-10",
+      "readTime": "3 mnt baca",
+      "imageUrl": "/src/assets/images/spm_training_workshop_1795078413124.jpg"
+    },
+    {
+      "id": "news-3",
+      "title": "Panduan Lengkap Hak Cuti Haid, Cuti Melahirkan, dan Izin Keperluan Keluarga di Lingkungan Pabrik",
+      "category": "Artikel Edukasi Pekerja",
+      "summary": "Penjelasan praktis mengenai prosedur pengajuan hak cuti normatif tanpa pemotongan tunjangan kehadiran sesuai PKB Pasal 28.",
+      "content": "Masih banyak rekan pekerja di lini pengemasan dan laboratorium yang ragu mengenai dampak pengambilan cuti normatif terhadap komponen tunjangan kehadiran.\n\nBerdasarkan Perjanjian Kerja Bersama (PKB) Pasal 28 Ayat (3), cuti melahirkan (3 bulan), cuti haid hari pertama dan kedua, serta izin duka keluarga inti termasuk kategori absensi yang tidak menggugurkan tunjangan tetap maupun tunjangan kehadiran proporsional. Anggota yang mengalami kendala persetujuan di tingkat pengawas lini dapat segera melaporkan melalui menu Pengaduan Portal Anggota.",
+      "author": "Bidang Advokasi SPM",
+      "publishedAt": "2026-11-04",
+      "readTime": "5 mnt baca"
+    },
+    {
+      "id": "news-4",
+      "title": "Risalah Rapat Koordinasi Triwulan IV: Evaluasi Fasilitas Kantin dan Rute Bus Jemputan",
+      "category": "Hasil Rapat",
+      "summary": "Hasil tinjauan bersama GA dan SPM terkait peningkatan kualitas air minum siap konsumsi serta penambahan jadwal bus shift 3.",
+      "content": "Dalam rapat triwulanan antara pengurus SPM, koordinator General Affairs, dan EHS, disepakati penambahan dispenser air minum RO di gedung Packaging dan Maintenance serta penyesuaian titik tunggu bus karyawan wilayah Bekasi Timur dan Cikarang Utara mulai 1 Desember 2026.",
+      "author": "Sekretariat SPM",
+      "publishedAt": "2026-10-28",
+      "readTime": "3 mnt baca"
+    },
+    {
+      "id": "news-5",
+      "title": "Pemutakhiran Peraturan Perusahaan tentang Keselamatan Penanganan Bahan Sitotoksik & Limbah B3",
+      "category": "Peraturan Perusahaan",
+      "summary": "Kewajiban penggunaan alat pelindung diri ganda dan aturan durasi kerja maksimal di area isolasi bahan aktif berpotensi tinggi.",
+      "content": "Manajemen bersama Komite P2K3 dan perwakilan SPM menerbitkan pembaruan SOP keselamatan kerja khusus untuk area penanganan bahan aktif sitotoksik. Pekerja berhak menolak penugasan apabila tekanan negatif ruang isolasi tidak sesuai parameter standar atau APD khusus tidak tersedia.",
+      "author": "Bidang K3 & EHS",
+      "publishedAt": "2026-10-19",
+      "readTime": "4 mnt baca"
+    },
+    {
+      "id": "news-6",
+      "title": "Informasi Kebijakan Perusahaan: Skema Asuransi Kesehatan Tambahan Rawat Jalan Anggota Keluarga",
+      "category": "Informasi Kebijakan Perusahaan",
+      "summary": "Perluasan manfaat asuransi kesehatan swasta pendamping BPJS Kesehatan untuk pasangan dan maksimal tiga anak mulai tahun buku baru.",
+      "content": "Melalui kesepakatan forum kesejahteraan bersama, perusahaan memperluas plafon rawat jalan serta layanan kacamata kerja untuk seluruh karyawan tetap dan PKWT yang telah bekerja minimal 12 bulan.",
+      "author": "Humas SPM",
+      "publishedAt": "2026-10-11",
+      "readTime": "3 mnt baca"
+    }
+  ],
+  "events": [
+    {
+      "id": "evt-1",
+      "title": "Musyawarah Anggota Tahunan & Pengesahan Draf PKB 2026–2028",
+      "category": "Musyawarah",
+      "date": "2026-11-28",
+      "time": "09:00 – 13:00 WIB",
+      "location": "Auditorium Gedung Diklat Pabrik Lantai 2",
+      "description": "Forum tertinggi anggota untuk memaparkan hasil akhir perundingan PKB dan mendengarkan masukan terbuka dari perwakilan 24 departemen.",
+      "quota": 250,
+      "registeredUserIds": [
+        "usr-anggota",
+        "usr-4"
+      ],
+      "registeredGuests": [],
+      "status": "terbuka"
+    },
+    {
+      "id": "evt-2",
+      "title": "Pendidikan K3 Farmasi: Penanganan Aman Bahan Kimia & Ergonomi Lini Pengemasan",
+      "category": "Pendidikan dan Pelatihan",
+      "date": "2026-12-05",
+      "time": "13:30 – 16:30 WIB",
+      "location": "Ruang Seminar QA & Sekretariat SPM",
+      "description": "Pelatihan bersertifikat internal bagi anggota departemen Production, Packaging, QC, dan Warehouse.",
+      "quota": 80,
+      "registeredUserIds": [
+        "usr-anggota"
+      ],
+      "registeredGuests": [],
+      "status": "terbuka"
+    },
+    {
+      "id": "evt-3",
+      "title": "Rapat Pengurus Pleno & Evaluasi Keuangan Triwulan IV",
+      "category": "Rapat Pengurus",
+      "date": "2026-11-24",
+      "time": "16:00 – 18:00 WIB",
+      "location": "Kantor Sekretariat SPM",
+      "description": "Evaluasi serapan anggaran bidang advokasi, verifikasi laporan kas triwulanan, serta persiapan agenda akhir tahun.",
+      "quota": 25,
+      "registeredUserIds": [
+        "usr-admin",
+        "usr-pengurus",
+        "usr-5"
+      ],
+      "registeredGuests": [],
+      "status": "terbuka"
+    },
+    {
+      "id": "evt-4",
+      "title": "Donor Darah & Bakti Sosial Pekerja Farmasi Peduli",
+      "category": "Kegiatan Sosial",
+      "date": "2026-12-12",
+      "time": "08:00 – 12:00 WIB",
+      "location": "Klinik Perusahaan & Poliklinik Karyawan",
+      "description": "Kegiatan sosial rutin bekerja sama dengan PMI Kabupaten serta penyaluran santunan pendidikan bagi putra-putri anggota.",
+      "quota": 150,
+      "registeredUserIds": [],
+      "registeredGuests": [],
+      "status": "terbuka"
+    },
+    {
+      "id": "evt-5",
+      "title": "Rapat Anggota Shift Malam: Sosialisasi Kartu Anggota Digital & Hak Lembur",
+      "category": "Rapat Anggota",
+      "date": "2026-11-21",
+      "time": "21:00 – 22:15 WIB",
+      "location": "Ruang Rapat Kantin Utama",
+      "description": "Sesi khusus memfasilitasi anggota Shift 2 dan Shift 3 agar tetap memperoleh informasi organisasi secara langsung.",
+      "quota": 100,
+      "registeredUserIds": [],
+      "registeredGuests": [],
+      "status": "terbuka"
+    },
+    {
+      "id": "evt-6",
+      "title": "Konsolidasi Solidaritas & Penyerahan Petisi Perbaikan Fasilitas Loker Produksi",
+      "category": "Aksi Organisasi",
+      "date": "2026-12-18",
+      "time": "12:00 – 12:45 WIB",
+      "location": "Lobby Sekretariat & Ruang Bipartit",
+      "description": "Penyerahan resmi rekomendasi perbaikan ventilasi ruang ganti steril dan penambahan loker kepada manajemen.",
+      "quota": 120,
+      "registeredUserIds": [],
+      "registeredGuests": [],
+      "status": "terbuka"
+    }
+  ],
+  "announcements": [
+    {
+      "id": "ann-1",
+      "title": "Pembukaan Voting Resmi: Penentuan Skema Bingkisan Akhir Tahun & Prioritas Fasilitas K3 2027",
+      "content": "Seluruh anggota aktif SPM Farmasi dimohon menggunakan hak suara pada menu Voting & Polling di Portal Anggota paling lambat 30 November 2026.",
+      "priority": "penting",
+      "publishedAt": "2026-11-16",
+      "active": true
+    },
+    {
+      "id": "ann-2",
+      "title": "Pembaruan Layanan Konsultasi Hukum Ketenagakerjaan Daring",
+      "content": "Mulai bulan ini, anggota yang bekerja di shift malam dapat mengirimkan konsultasi PKB dan slip upah melalui Portal Anggota dan akan dibalas dalam maksimal 24 jam.",
+      "priority": "reguler",
+      "publishedAt": "2026-11-12",
+      "active": true
+    }
+  ],
+  "aspirations": [
+    {
+      "id": "asp-1",
+      "userId": "usr-anggota",
+      "authorName": "Bagas Prasetyo",
+      "isAnonymous": false,
+      "departmentId": "dept-3",
+      "departmentName": "Production",
+      "title": "Penambahan Mesin Pendingin Udara di Ruang Ganti Cleanroom",
+      "content": "Saat pergantian shift siang ke sore, suhu ruang loker cleanroom cukup pengap karena jumlah operator padat. Mohon diusulkan penambahan exhaust dan pendingin udara.",
+      "createdAt": "2026-11-14",
+      "status": "Ditinjau",
+      "officialResponse": "Sudah masuk daftar usulan resmi Bidang K3 pada rapat Bipartit tanggal 20 November 2026 bersama tim Engineering & GA."
+    },
+    {
+      "id": "asp-2",
+      "userId": "usr-4",
+      "authorName": "Anonim",
+      "isAnonymous": true,
+      "departmentId": "dept-4",
+      "departmentName": "Quality Control (QC)",
+      "title": "Rotasi Pengujian Sampel Pelarut Mudah Menguap",
+      "content": "Mengusulkan sistem rotasi mingguan analis untuk pengujian kolom pelarut metanol agar paparan tidak menumpuk pada personil yang sama.",
+      "createdAt": "2026-11-11",
+      "status": "Diakomodasi",
+      "officialResponse": "Koordinator QC dan Supervisor Lab telah menyepakati jadwal rotasi bergilir mulai minggu pertama Desember."
+    },
+    {
+      "id": "asp-3",
+      "userId": "usr-5",
+      "authorName": "Slamet Riyadi",
+      "isAnonymous": false,
+      "departmentId": "dept-8",
+      "departmentName": "Maintenance",
+      "title": "Pengadaan Sepatu Safety Anti-Slip Khusus Area Washing",
+      "content": "Area pencucian mesin sering licin oleh air murni dan deterjen validasi. Diperlukan pengadaan sepatu safety dengan sol anti-slip berstandar SNI.",
+      "createdAt": "2026-11-08",
+      "status": "Baru"
+    }
+  ],
+  "complaints": [
+    {
+      "id": "cmp-1",
+      "ticketNumber": "ADV-2026-089",
+      "userId": "usr-anggota",
+      "authorName": "Bagas Prasetyo",
+      "departmentId": "dept-3",
+      "departmentName": "Production",
+      "category": "Upah & Lembur",
+      "urgency": "Tinggi",
+      "subject": "Selisih Perhitungan Jam Lembur Shift Malam Tanggal 2 November",
+      "chronology": "Saya melaksanakan lembur lanjutan 3 jam setelah Shift 3 selesai untuk penyelesaian batch antibiotik, namun pada rekap absensi hanya tercatat 1,5 jam karena kendala sinkronisasi mesin finger print ruang ganti.",
+      "createdAt": "2026-11-12",
+      "status": "Mediasi Bipartit",
+      "assignedOfficer": "Ratna Puspita, S.H.",
+      "resolutionNotes": "Bukti logbook produksi telah dilampirkan dan diajukan ke HRD Payroll untuk koreksi pada periode gaji bulan berjalan."
+    },
+    {
+      "id": "cmp-2",
+      "ticketNumber": "ADV-2026-092",
+      "userId": "usr-4",
+      "authorName": "Dewi Anggraini",
+      "departmentId": "dept-4",
+      "departmentName": "Quality Control (QC)",
+      "category": "Keselamatan Kerja (K3)",
+      "urgency": "Mendesak",
+      "subject": "Blower Fume Hood No. 2 di Lab Kimia Melemah",
+      "chronology": "Sejak tiga hari terakhir tarikan udara lemari asam nomor 2 menurun drastis sehingga uap asam asetat terasa keluar ke area meja preparasi.",
+      "createdAt": "2026-11-17",
+      "status": "Verifikasi",
+      "assignedOfficer": "Ir. Bagus Santoso",
+      "resolutionNotes": "Sedang dilakukan pengukuran airflow bersama tim EHS dan Engineering hari ini."
+    }
+  ],
+  "consultations": [
+    {
+      "id": "con-1",
+      "userId": "usr-anggota",
+      "memberName": "Bagas Prasetyo",
+      "departmentName": "Production",
+      "topic": "Ketentuan Konversi Jam Kerja Hari Libur Nasional untuk Tim Steril",
+      "createdAt": "2026-11-15",
+      "status": "Aktif",
+      "messages": [
+        {
+          "id": "msg-1",
+          "senderName": "Bagas Prasetyo",
+          "senderRole": "anggota",
+          "text": "Selamat pagi Pengurus, jika tim produksi diminta masuk pada tanggal merah untuk menjaga kestabilan media fill, apakah upah lembur dihitung mulai jam pertama sesuai tarif hari libur resmi?",
+          "timestamp": "2026-11-15 08:30"
+        },
+        {
+          "id": "msg-2",
+          "senderName": "Ratna Puspita, S.H.",
+          "senderRole": "pengurus",
+          "text": "Selamat pagi Rekan Bagas. Betul, berdasarkan PKB Pasal 19 dan PP No. 35 Tahun 2021, kerja pada hari libur resmi dihitung dengan tarif lembur hari libur sejak jam pertama (2x upah sejam untuk 7/8 jam pertama). Simpan surat perintah lembur sebagai arsip.",
+          "timestamp": "2026-11-15 10:15"
+        }
+      ]
+    }
+  ],
+  "polls": [
+    {
+      "id": "poll-1",
+      "title": "Prioritas Program Kerja Bidang Kesejahteraan & K3 Tahun 2027",
+      "description": "Pilih satu usulan prioritas utama yang akan dibawa Tim Perunding SPM dalam pembahasan anggaran kesejahteraan tahun depan.",
+      "deadline": "2026-11-30",
+      "active": true,
+      "options": [
+        {
+          "id": "opt-1",
+          "label": "Peningkatan plafon subsidi kacamata & kesehatan gigi keluarga",
+          "votes": 312
+        },
+        {
+          "id": "opt-2",
+          "label": "Penambahan rute bus jemputan karyawan & perbaikan fasilitas loker",
+          "votes": 248
+        },
+        {
+          "id": "opt-3",
+          "label": "Kenaikan tunjangan makan & voucher koperasi pekerja",
+          "votes": 289
+        }
+      ],
+      "votedUserIds": [
+        "usr-4"
+      ]
+    },
+    {
+      "id": "poll-2",
+      "title": "Jadwal Pelaksanaan Musyawarah Anggota Tahunan Shift Terpadu",
+      "description": "Penentuan waktu terbaik agar perwakilan seluruh shift dapat hadir secara proporsional.",
+      "deadline": "2026-11-25",
+      "active": true,
+      "options": [
+        {
+          "id": "opt-4",
+          "label": "Sabtu Pagi (09:00 – 12:30 WIB) dengan siaran hybrid",
+          "votes": 420
+        },
+        {
+          "id": "opt-5",
+          "label": "Sabtu Siang (14:00 – 17:00 WIB)",
+          "votes": 185
+        }
+      ],
+      "votedUserIds": []
+    }
+  ],
+  "forumThreads": [
+    {
+      "id": "frm-1",
+      "authorId": "usr-anggota",
+      "authorName": "Bagas Prasetyo",
+      "departmentName": "Production",
+      "topic": "K3 & Lingkungan Kerja",
+      "title": "Sharing Pengalaman Penggunaan Masker Respirator Baru di Area Penimbangan Bahan Aktif",
+      "content": "Rekan-rekan di area dispensing dan R&D, bagaimana kenyamanan masker respirator tipe baru yang dibagikan bulan ini? Di lini steril terasa lebih ringan saat dipakai 4 jam berturut-turut.",
+      "createdAt": "2026-11-16 14:20",
+      "replies": [
+        {
+          "id": "rep-1",
+          "authorId": "usr-4",
+          "authorName": "Dewi Anggraini",
+          "departmentName": "Quality Control (QC)",
+          "content": "Di lab QC juga sudah pakai tipe yang sama. Seal di hidung jauh lebih rapat saat menimbang serbuk, hanya stok ukuran S perlu ditambah untuk rekan-rekan perempuan.",
+          "createdAt": "2026-11-16 16:05"
+        }
+      ]
+    },
+    {
+      "id": "frm-2",
+      "authorId": "usr-5",
+      "authorName": "Slamet Riyadi",
+      "departmentName": "Maintenance",
+      "topic": "PKB & Regulasi",
+      "title": "Diskusi Terbuka: Masukan Pasal Pelatihan Sertifikasi BNSP untuk Teknisi & Analis",
+      "content": "Menjelang finalisasi PKB 2026–2028, mari kita kumpulkan usulan jenis sertifikasi kompetensi profesi yang perlu dibiayai penuh oleh perusahaan.",
+      "createdAt": "2026-11-13 09:45",
+      "replies": []
+    }
+  ],
+  "documents": [
+    {
+      "id": "doc-1",
+      "title": "Anggaran Dasar & Anggaran Rumah Tangga (AD/ART) SPM Farmasi",
+      "category": "AD/ART",
+      "version": "Revisi 2024",
+      "updatedAt": "2024-06-15",
+      "fileSize": "1.4 MB",
+      "summary": "Pedoman konstitusi tertinggi organisasi yang mengatur keanggotaan, hak dan kewajiban, tata kelola musyawarah, serta transparansi keuangan serikat.",
+      "contentPreview": "BAB I NAMA, WAKTU, DAN TEMPAT KEDUDUKAN — Pasal 1: Organisasi ini bernama Serikat Pekerja Mandiri Farmasi (SPM Farmasi), didirikan berdasarkan prinsip kemandirian, demokratis, dan bertanggung jawab di sektor industri farmasi.",
+      "memberOnly": false
+    },
+    {
+      "id": "doc-2",
+      "title": "Perjanjian Kerja Bersama (PKB) Periode 2024–2026",
+      "category": "PKB",
+      "version": "Edisi Resmi VII",
+      "updatedAt": "2024-09-01",
+      "fileSize": "3.2 MB",
+      "summary": "Naskah lengkap kesepakatan syarat kerja, struktur skala upah, tunjangan shift, keselamatan kerja CPOB, cuti, serta mekanisme penyelesaian keluh kesah.",
+      "contentPreview": "PASAL 18 WAKTU KERJA & LEMBUR — Waktu kerja reguler adalah 40 jam seminggu. Kerja melebihi waktu reguler wajib disertai surat perintah lembur dan dibayarkan sesuai peraturan perundang-undangan.",
+      "memberOnly": true
+    },
+    {
+      "id": "doc-3",
+      "title": "Formulir Pengaduan Perselisihan & Kuasa Pendampingan Bipartit",
+      "category": "Formulir Advokasi",
+      "version": "Form ADV-01",
+      "updatedAt": "2026-01-10",
+      "fileSize": "420 KB",
+      "summary": "Surat kuasa pendampingan resmi bagi anggota yang membutuhkan perwakilan Bidang Advokasi SPM dalam proses klarifikasi maupun perundingan bipartit.",
+      "contentPreview": "SURAT KUASA PENDAMPINGAN — Yang bertanda tangan di bawah ini memberikan kuasa penuh kepada Pengurus Bidang Advokasi SPM Farmasi untuk mendampingi dalam proses klarifikasi dan musyawarah bipartit.",
+      "memberOnly": true
+    },
+    {
+      "id": "doc-4",
+      "title": "Notulen Rapat Pleno & Evaluasi Program Kerja Semester II 2026",
+      "category": "Notulen Rapat",
+      "version": "Dok. 2026/XI",
+      "updatedAt": "2026-11-02",
+      "fileSize": "860 KB",
+      "summary": "Catatan resmi keputusan rapat pengurus, progres penyelesaian kasus per departemen, dan realisasi anggaran kegiatan sosial.",
+      "contentPreview": "AGENDA RAPAT PLENO — 1. Realisasi pencairan santunan rawat inap 14 anggota. 2. Persiapan Musyawarah Anggota Tahunan.",
+      "memberOnly": true
+    }
+  ],
+  "dues": [
+    {
+      "id": "due-1",
+      "userId": "usr-anggota",
+      "memberName": "Bagas Prasetyo",
+      "period": "November 2026",
+      "amount": 25000,
+      "method": "Potong Gaji (Payroll)",
+      "status": "Lunas",
+      "paidAt": "2026-11-01"
+    },
+    {
+      "id": "due-2",
+      "userId": "usr-anggota",
+      "memberName": "Bagas Prasetyo",
+      "period": "Oktober 2026",
+      "amount": 25000,
+      "method": "Potong Gaji (Payroll)",
+      "status": "Lunas",
+      "paidAt": "2026-10-01"
+    },
+    {
+      "id": "due-3",
+      "userId": "usr-anggota",
+      "memberName": "Bagas Prasetyo",
+      "period": "September 2026",
+      "amount": 25000,
+      "method": "Potong Gaji (Payroll)",
+      "status": "Lunas",
+      "paidAt": "2026-09-01"
+    },
+    {
+      "id": "due-4",
+      "userId": "usr-4",
+      "memberName": "Dewi Anggraini",
+      "period": "November 2026",
+      "amount": 25000,
+      "method": "Potong Gaji (Payroll)",
+      "status": "Lunas",
+      "paidAt": "2026-11-01"
+    }
+  ],
+  "financeEntries": [
+    {
+      "id": "fin-1",
+      "date": "2026-11-01",
+      "type": "pemasukan",
+      "category": "Iuran Anggota Payroll",
+      "description": "Penerimaan kolektif iuran wajib bulan November 2026 (1.280 anggota aktif)",
+      "amount": 32000000,
+      "recordedBy": "Haryanto Tan"
+    },
+    {
+      "id": "fin-2",
+      "date": "2026-11-06",
+      "type": "pengeluaran",
+      "category": "Pendidikan & Pelatihan",
+      "description": "Biaya modul cetak & konsumsi Workshop Advokasi 24 Koordinator Departemen",
+      "amount": 6450000,
+      "recordedBy": "Melati Sari"
+    },
+    {
+      "id": "fin-3",
+      "date": "2026-11-11",
+      "type": "pengeluaran",
+      "category": "Dana Solidaritas Sosial",
+      "description": "Santunan rawat inap & bantuan duka untuk 5 anggota (Production & Warehouse)",
+      "amount": 4500000,
+      "recordedBy": "Melati Sari"
+    },
+    {
+      "id": "fin-4",
+      "date": "2026-11-14",
+      "type": "pengeluaran",
+      "category": "Operasional Sekretariat & Advokasi",
+      "description": "Biaya konsultasi ahli hukum ketenagakerjaan penyusunan draf PKB 2026–2028",
+      "amount": 3800000,
+      "recordedBy": "Haryanto Tan"
+    }
+  ],
+  "notifications": [
+    {
+      "id": "not-1",
+      "userId": "all",
+      "title": "E-Voting Prioritas Program K3 & Kesejahteraan 2027 Dibuka",
+      "message": "Silakan berikan suara Anda sebelum 30 November 2026 melalui menu Voting dan Polling.",
+      "createdAt": "2026-11-16 09:00",
+      "readBy": []
+    },
+    {
+      "id": "not-2",
+      "userId": "usr-anggota",
+      "title": "Pembaruan Pengaduan ADV-2026-089",
+      "message": "Pengaduan selisih lembur Anda telah masuk tahap Mediasi Bipartit bersama HRD Payroll.",
+      "createdAt": "2026-11-15 11:20",
+      "readBy": []
+    }
+  ],
+  "contactMessages": [
+    {
+      "id": "cnt-1",
+      "name": "Fajar Nugroho",
+      "email": "fajar.pkg@gmail.com",
+      "department": "Packaging",
+      "subject": "Pertanyaan Pendaftaran Anggota Karyawan Baru",
+      "message": "Selamat siang, saya karyawan baru di divisi Packaging sejak Oktober. Bagaimana prosedur pengaktifan pemotongan iuran payroll?",
+      "createdAt": "2026-11-15",
+      "status": "Ditindaklanjuti"
+    }
+  ],
+  "settings": {
+    "organizationName": "Serikat Pekerja Mandiri Farmasi",
+    "shortName": "SPM Farmasi",
+    "companySector": "Industri Manufaktur & Laboratorium Farmasi",
+    "activePeriod": "2024–2027",
+    "monthlyDuesAmount": 25000,
+    "secretariatAddress": "Gedung Sekretariat Bersama Blok B-04, Kawasan Industri Farmasi Terpadu, Cikarang Selatan, Bekasi 17530",
+    "officialEmail": "sekretariat@spmfarmasi.or.id",
+    "officialPhone": "(021) 8990-4412 / WA Advokasi 0811-9001-2424",
+    "registrationOpen": true,
+    "chairmanWelcomeQuote": "Serikat pekerja yang kuat lahir dari solidaritas yang terdidik, dialog bipartit yang bermartabat, dan keberpihakan nyata pada keselamatan serta kesejahteraan seluruh insan pekerja farmasi.",
+    "chairmanName": "H. Ahmad Subarkah",
+    "guestAllowedPages": [
+      "beranda",
+      "tentang",
+      "berita",
+      "kontak"
+    ],
+    "monthlyMemberGrowthTarget": 20
+  },
+  "auditLogs": [
+    {
+      "id": "log-1795674354311-983",
+      "timestamp": "2026-11-26 06:25:54",
+      "actorName": "Ratna Puspita, S.H.",
+      "actorRole": "pengurus",
+      "action": "Menetapkan Target Pertumbuhan Anggota",
+      "target": "20 anggota/bulan"
+    },
+    {
+      "id": "log-1795674354302-798",
+      "timestamp": "2026-11-26 06:25:54",
+      "actorName": "Ratna Puspita, S.H.",
+      "actorRole": "pengurus",
+      "action": "Menetapkan Target Pertumbuhan Anggota",
+      "target": "35 anggota/bulan"
+    },
+    {
+      "id": "log-1795674354269-772",
+      "timestamp": "2026-11-26 06:25:54",
+      "actorName": "Bagas Prasetyo",
+      "actorRole": "anggota",
+      "action": "Masuk ke Sistem",
+      "target": "Login (127.0.0.1)"
+    },
+    {
+      "id": "log-1795674354167-109",
+      "timestamp": "2026-11-26 06:25:54",
+      "actorName": "Ratna Puspita, S.H.",
+      "actorRole": "pengurus",
+      "action": "Masuk ke Sistem",
+      "target": "Login (127.0.0.1)"
+    },
+    {
+      "id": "log-1795427622865-13",
+      "timestamp": "2026-11-23 09:53:42",
+      "actorName": "Ratna Puspita, S.H.",
+      "actorRole": "pengurus",
+      "action": "Verifikasi QR KTA Digital",
+      "target": "SPM-FRM-0248 (ASLI & AKTIF)"
+    },
+    {
+      "id": "log-1795427622846-434",
+      "timestamp": "2026-11-23 09:53:42",
+      "actorName": "Administrator",
+      "actorRole": "admin",
+      "action": "Memperbarui Pengaturan Sistem",
+      "target": "Serikat Pekerja Mandiri Farmasi"
+    },
+    {
+      "id": "log-1795427622841-209",
+      "timestamp": "2026-11-23 09:53:42",
+      "actorName": "Administrator",
+      "actorRole": "admin",
+      "action": "Memperbarui Pengaturan Sistem",
+      "target": "Serikat Pekerja Mandiri Farmasi"
+    },
+    {
+      "id": "log-1795427622805-822",
+      "timestamp": "2026-11-23 09:53:42",
+      "actorName": "Bagas Prasetyo",
+      "actorRole": "anggota",
+      "action": "Masuk ke Sistem",
+      "target": "Login (127.0.0.1)"
+    },
+    {
+      "id": "log-1795427622749-652",
+      "timestamp": "2026-11-23 09:53:42",
+      "actorName": "Ratna Puspita, S.H.",
+      "actorRole": "pengurus",
+      "action": "Masuk ke Sistem",
+      "target": "Login (127.0.0.1)"
+    },
+    {
+      "id": "log-1795427622694-110",
+      "timestamp": "2026-11-23 09:53:42",
+      "actorName": "Administrator",
+      "actorRole": "admin",
+      "action": "Masuk ke Sistem",
+      "target": "Login (127.0.0.1)"
+    },
+    {
+      "id": "log-1795427608476-622",
+      "timestamp": "2026-11-23 09:53:28",
+      "actorName": "Administrator",
+      "actorRole": "admin",
+      "action": "Memperbarui Pengaturan Sistem",
+      "target": "Serikat Pekerja Mandiri Farmasi"
+    },
+    {
+      "id": "log-1795427608470-489",
+      "timestamp": "2026-11-23 09:53:28",
+      "actorName": "Administrator",
+      "actorRole": "admin",
+      "action": "Memperbarui Pengaturan Sistem",
+      "target": "Serikat Pekerja Mandiri Farmasi"
+    },
+    {
+      "id": "log-1795427608419-917",
+      "timestamp": "2026-11-23 09:53:28",
+      "actorName": "Bagas Prasetyo",
+      "actorRole": "anggota",
+      "action": "Masuk ke Sistem",
+      "target": "Login (127.0.0.1)"
+    },
+    {
+      "id": "log-1795427608353-222",
+      "timestamp": "2026-11-23 09:53:28",
+      "actorName": "Ratna Puspita, S.H.",
+      "actorRole": "pengurus",
+      "action": "Masuk ke Sistem",
+      "target": "Login (127.0.0.1)"
+    },
+    {
+      "id": "log-1795427608292-512",
+      "timestamp": "2026-11-23 09:53:28",
+      "actorName": "Administrator",
+      "actorRole": "admin",
+      "action": "Masuk ke Sistem",
+      "target": "Login (127.0.0.1)"
+    },
+    {
+      "id": "log-1795427591684-666",
+      "timestamp": "2026-11-23 09:53:11",
+      "actorName": "Bagas Prasetyo",
+      "actorRole": "anggota",
+      "action": "Masuk ke Sistem",
+      "target": "Login (127.0.0.1)"
+    },
+    {
+      "id": "log-1795427591499-789",
+      "timestamp": "2026-11-23 09:53:11",
+      "actorName": "Ratna Puspita, S.H.",
+      "actorRole": "pengurus",
+      "action": "Masuk ke Sistem",
+      "target": "Login (127.0.0.1)"
+    },
+    {
+      "id": "log-1795427591430-467",
+      "timestamp": "2026-11-23 09:53:11",
+      "actorName": "Administrator",
+      "actorRole": "admin",
+      "action": "Masuk ke Sistem",
+      "target": "Login (127.0.0.1)"
+    },
+    {
+      "id": "log-1795427093045-144",
+      "timestamp": "2026-11-23 09:44:53",
+      "actorName": "Ratna Puspita, S.H.",
+      "actorRole": "pengurus",
+      "action": "Verifikasi QR KTA Digital",
+      "target": "SPM-FRM-0248 (KODE SERTIFIKAT TIDAK COCOK)"
+    },
+    {
+      "id": "log-1795427092983-689",
+      "timestamp": "2026-11-23 09:44:52",
+      "actorName": "Ratna Puspita, S.H.",
+      "actorRole": "pengurus",
+      "action": "Verifikasi QR KTA Digital",
+      "target": "SPM-FRM-0248 (ASLI & AKTIF)"
+    },
+    {
+      "id": "log-1795427092732-927",
+      "timestamp": "2026-11-23 09:44:52",
+      "actorName": "Ratna Puspita, S.H.",
+      "actorRole": "pengurus",
+      "action": "Masuk ke Sistem",
+      "target": "Login (127.0.0.1)"
+    },
+    {
+      "id": "log-1795427092684-360",
+      "timestamp": "2026-11-23 09:44:52",
+      "actorName": "Bagas Prasetyo",
+      "actorRole": "anggota",
+      "action": "Masuk ke Sistem",
+      "target": "Login (127.0.0.1)"
+    },
+    {
+      "id": "log-1795424455633-49",
+      "timestamp": "2026-11-23 09:00:55",
+      "actorName": "Bagas Prasetyo",
+      "actorRole": "anggota",
+      "action": "Masuk ke Sistem",
+      "target": "Login (127.0.0.1)"
+    },
+    {
+      "id": "log-1795419526554-237",
+      "timestamp": "2026-11-23 07:38:46",
+      "actorName": "Administrator",
+      "actorRole": "admin",
+      "action": "Keluar dari Sistem",
+      "target": "Logout"
+    },
+    {
+      "id": "log-1795419526540-918",
+      "timestamp": "2026-11-23 07:38:46",
+      "actorName": "Administrator",
+      "actorRole": "admin",
+      "action": "Masuk ke Sistem",
+      "target": "Login (127.0.0.1)"
+    },
+    {
+      "id": "log-1795080955442-813",
+      "timestamp": "2026-11-19 09:35:55",
+      "actorName": "Administrator",
+      "actorRole": "admin",
+      "action": "Masuk ke Sistem",
+      "target": "Portal Anggota SPM"
+    },
+    {
+      "id": "log-1",
+      "timestamp": "2026-11-18 08:45:12",
+      "actorName": "H. Ahmad Subarkah",
+      "actorRole": "admin",
+      "action": "Mempublikasikan Pengumuman",
+      "target": "Pembukaan Voting Resmi Program K3 2027"
+    },
+    {
+      "id": "log-2",
+      "timestamp": "2026-11-17 15:10:04",
+      "actorName": "Ratna Puspita, S.H.",
+      "actorRole": "pengurus",
+      "action": "Memperbarui Status Pengaduan",
+      "target": "ADV-2026-092 → Verifikasi"
+    },
+    {
+      "id": "log-3",
+      "timestamp": "2026-11-15 10:15:30",
+      "actorName": "Ratna Puspita, S.H.",
+      "actorRole": "pengurus",
+      "action": "Membalas Konsultasi Anggota",
+      "target": "Ketentuan Konversi Jam Kerja Hari Libur Nasional"
+    }
+  ],
+  "loginLogs": [
+    {
+      "id": "llog-1795674354269-759",
+      "timestamp": "2026-11-26 06:25:54",
+      "userId": "usr-anggota",
+      "identifier": "anggota@spmfarmasi.or.id",
+      "name": "Bagas Prasetyo",
+      "memberId": "SPM-FRM-0248",
+      "role": "anggota",
+      "event": "Login",
+      "status": "Berhasil",
+      "reason": "Login berhasil",
+      "ipAddress": "127.0.0.1",
+      "userAgent": "node"
+    },
+    {
+      "id": "llog-1795674354166-210",
+      "timestamp": "2026-11-26 06:25:54",
+      "userId": "usr-pengurus",
+      "identifier": "pengurus@spmfarmasi.or.id",
+      "name": "Ratna Puspita, S.H.",
+      "memberId": "SPM-FRM-0014",
+      "role": "pengurus",
+      "event": "Login",
+      "status": "Berhasil",
+      "reason": "Login berhasil",
+      "ipAddress": "127.0.0.1",
+      "userAgent": "node"
+    },
+    {
+      "id": "llog-1795427622805-765",
+      "timestamp": "2026-11-23 09:53:42",
+      "userId": "usr-anggota",
+      "identifier": "anggota@spmfarmasi.or.id",
+      "name": "Bagas Prasetyo",
+      "memberId": "SPM-FRM-0248",
+      "role": "anggota",
+      "event": "Login",
+      "status": "Berhasil",
+      "reason": "Login berhasil",
+      "ipAddress": "127.0.0.1",
+      "userAgent": "node"
+    },
+    {
+      "id": "llog-1795427622749-160",
+      "timestamp": "2026-11-23 09:53:42",
+      "userId": "usr-pengurus",
+      "identifier": "pengurus@spmfarmasi.or.id",
+      "name": "Ratna Puspita, S.H.",
+      "memberId": "SPM-FRM-0014",
+      "role": "pengurus",
+      "event": "Login",
+      "status": "Berhasil",
+      "reason": "Login berhasil",
+      "ipAddress": "127.0.0.1",
+      "userAgent": "node"
+    },
+    {
+      "id": "llog-1795427622694-186",
+      "timestamp": "2026-11-23 09:53:42",
+      "userId": "usr-superadmin",
+      "identifier": "Administrator",
+      "name": "Administrator",
+      "memberId": "SPM-ADM-0000",
+      "role": "admin",
+      "event": "Login",
+      "status": "Berhasil",
+      "reason": "Login berhasil",
+      "ipAddress": "127.0.0.1",
+      "userAgent": "node"
+    },
+    {
+      "id": "llog-1795427608419-769",
+      "timestamp": "2026-11-23 09:53:28",
+      "userId": "usr-anggota",
+      "identifier": "anggota@spmfarmasi.or.id",
+      "name": "Bagas Prasetyo",
+      "memberId": "SPM-FRM-0248",
+      "role": "anggota",
+      "event": "Login",
+      "status": "Berhasil",
+      "reason": "Login berhasil",
+      "ipAddress": "127.0.0.1",
+      "userAgent": "node"
+    },
+    {
+      "id": "llog-1795427608353-860",
+      "timestamp": "2026-11-23 09:53:28",
+      "userId": "usr-pengurus",
+      "identifier": "pengurus@spmfarmasi.or.id",
+      "name": "Ratna Puspita, S.H.",
+      "memberId": "SPM-FRM-0014",
+      "role": "pengurus",
+      "event": "Login",
+      "status": "Berhasil",
+      "reason": "Login berhasil",
+      "ipAddress": "127.0.0.1",
+      "userAgent": "node"
+    },
+    {
+      "id": "llog-1795427608291-752",
+      "timestamp": "2026-11-23 09:53:28",
+      "userId": "usr-superadmin",
+      "identifier": "Administrator",
+      "name": "Administrator",
+      "memberId": "SPM-ADM-0000",
+      "role": "admin",
+      "event": "Login",
+      "status": "Berhasil",
+      "reason": "Login berhasil",
+      "ipAddress": "127.0.0.1",
+      "userAgent": "node"
+    },
+    {
+      "id": "llog-1795427591684-25",
+      "timestamp": "2026-11-23 09:53:11",
+      "userId": "usr-anggota",
+      "identifier": "anggota@spmfarmasi.or.id",
+      "name": "Bagas Prasetyo",
+      "memberId": "SPM-FRM-0248",
+      "role": "anggota",
+      "event": "Login",
+      "status": "Berhasil",
+      "reason": "Login berhasil",
+      "ipAddress": "127.0.0.1",
+      "userAgent": "node"
+    },
+    {
+      "id": "llog-1795427591499-257",
+      "timestamp": "2026-11-23 09:53:11",
+      "userId": "usr-pengurus",
+      "identifier": "pengurus@spmfarmasi.or.id",
+      "name": "Ratna Puspita, S.H.",
+      "memberId": "SPM-FRM-0014",
+      "role": "pengurus",
+      "event": "Login",
+      "status": "Berhasil",
+      "reason": "Login berhasil",
+      "ipAddress": "127.0.0.1",
+      "userAgent": "node"
+    },
+    {
+      "id": "llog-1795427591430-52",
+      "timestamp": "2026-11-23 09:53:11",
+      "userId": "usr-superadmin",
+      "identifier": "Administrator",
+      "name": "Administrator",
+      "memberId": "SPM-ADM-0000",
+      "role": "admin",
+      "event": "Login",
+      "status": "Berhasil",
+      "reason": "Login berhasil",
+      "ipAddress": "127.0.0.1",
+      "userAgent": "node"
+    },
+    {
+      "id": "llog-1795427092732-963",
+      "timestamp": "2026-11-23 09:44:52",
+      "userId": "usr-pengurus",
+      "identifier": "pengurus@spmfarmasi.or.id",
+      "name": "Ratna Puspita, S.H.",
+      "memberId": "SPM-FRM-0014",
+      "role": "pengurus",
+      "event": "Login",
+      "status": "Berhasil",
+      "reason": "Login berhasil",
+      "ipAddress": "127.0.0.1",
+      "userAgent": "node"
+    },
+    {
+      "id": "llog-1795427092684-489",
+      "timestamp": "2026-11-23 09:44:52",
+      "userId": "usr-anggota",
+      "identifier": "anggota@spmfarmasi.or.id",
+      "name": "Bagas Prasetyo",
+      "memberId": "SPM-FRM-0248",
+      "role": "anggota",
+      "event": "Login",
+      "status": "Berhasil",
+      "reason": "Login berhasil",
+      "ipAddress": "127.0.0.1",
+      "userAgent": "node"
+    },
+    {
+      "id": "llog-1795424455633-899",
+      "timestamp": "2026-11-23 09:00:55",
+      "userId": "usr-anggota",
+      "identifier": "anggota@spmfarmasi.or.id",
+      "name": "Bagas Prasetyo",
+      "memberId": "SPM-FRM-0248",
+      "role": "anggota",
+      "event": "Login",
+      "status": "Berhasil",
+      "reason": "Login berhasil",
+      "ipAddress": "127.0.0.1",
+      "userAgent": "node"
+    },
+    {
+      "id": "llog-1795419526554-765",
+      "timestamp": "2026-11-23 07:38:46",
+      "userId": "usr-superadmin",
+      "identifier": "Administrator",
+      "name": "Administrator",
+      "memberId": "SPM-ADM-0000",
+      "role": "admin",
+      "event": "Logout",
+      "status": "Berhasil",
+      "reason": "Keluar sesi pengguna",
+      "ipAddress": "127.0.0.1",
+      "userAgent": "node"
+    },
+    {
+      "id": "llog-1795419526540-400",
+      "timestamp": "2026-11-23 07:38:46",
+      "userId": "usr-superadmin",
+      "identifier": "Administrator",
+      "name": "Administrator",
+      "memberId": "SPM-ADM-0000",
+      "role": "admin",
+      "event": "Login",
+      "status": "Berhasil",
+      "reason": "Login berhasil",
+      "ipAddress": "127.0.0.1",
+      "userAgent": "node"
+    },
+    {
+      "id": "llog-1795419526534-800",
+      "timestamp": "2026-11-23 07:38:46",
+      "userId": "usr-superadmin",
+      "identifier": "Administrator",
+      "name": "Administrator",
+      "memberId": "SPM-ADM-0000",
+      "role": "admin",
+      "event": "Login",
+      "status": "Gagal",
+      "reason": "Kata sandi salah",
+      "ipAddress": "127.0.0.1",
+      "userAgent": "node"
+    }
+  ]
+}

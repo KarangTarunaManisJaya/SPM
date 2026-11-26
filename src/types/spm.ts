@@ -1,0 +1,353 @@
+export type UserRole = 'anggota' | 'pengurus' | 'admin';
+
+export interface UserAccount {
+  id: string;
+  memberId: string; // e.g. SPM-FRM-0001
+  nik: string;
+  username?: string;
+  name: string;
+  email: string;
+  password: string;
+  role: UserRole;
+  departmentId: string;
+  positionTitle: string;
+  shift: 'Shift 1 (Pagi)' | 'Shift 2 (Siang)' | 'Shift 3 (Malam)' | 'Non-Shift (Office)';
+  phone: string;
+  joinDate: string;
+  status: 'aktif' | 'nonaktif' | 'pending';
+  avatarUrl?: string;
+}
+
+export type PublicUser = Omit<UserAccount, 'password'>;
+
+export interface OrgOfficer {
+  id: string;
+  name: string;
+  position:
+    | 'Ketua'
+    | 'Wakil Ketua'
+    | 'Sekretaris'
+    | 'Wakil Sekretaris'
+    | 'Bendahara'
+    | 'Wakil Bendahara'
+    | 'Kepala Bidang'
+    | 'Anggota Pengurus';
+  division?: string;
+  departmentId?: string;
+  period: string; // e.g. '2024–2027'
+  isCurrent: boolean;
+  responsibilities: string;
+  photoUrl?: string;
+  email: string;
+  orderIndex: number;
+}
+
+export interface Department {
+  id: string;
+  code: string;
+  name: string;
+  category: 'Operasional & Produksi' | 'Kualitas & Riset' | 'Teknik & Logistik' | 'Korporat & Pendukung';
+  coordinatorName: string;
+  coordinatorPhone: string;
+  representativeName: string;
+  baseMemberCount: number;
+  active: boolean;
+  description: string;
+  workPrograms: string[];
+  laborIssuesSummary: string;
+}
+
+export type NewsCategory =
+  | 'Berita Organisasi'
+  | 'Informasi Ketenagakerjaan'
+  | 'Peraturan Perusahaan'
+  | 'Informasi Perundingan'
+  | 'Hasil Rapat'
+  | 'Informasi Kebijakan Perusahaan'
+  | 'Artikel Edukasi Pekerja'
+  | 'Dokumentasi Kegiatan';
+
+export interface NewsAttachment {
+  id: string;
+  name: string;
+  fileType: string;
+  fileSize: string;
+  url: string;
+  uploadedAt: string;
+}
+
+export interface MediaAsset {
+  id: string;
+  name: string;
+  kind: 'photo' | 'document';
+  fileType: string;
+  fileSize: string;
+  sizeBytes?: number;
+  url: string;
+  caption?: string;
+  uploadedAt: string;
+  uploadedBy: string;
+}
+
+export interface NewsArticle {
+  id: string;
+  title: string;
+  category: NewsCategory;
+  summary: string;
+  content: string;
+  author: string;
+  publishedAt: string;
+  readTime: string;
+  imageUrl?: string;
+  imageCaption?: string;
+  galleryUrls?: string[];
+  attachments?: NewsAttachment[];
+  location?: string;
+  departmentScope?: string;
+  sourceName?: string;
+  tags?: string[];
+  featured?: boolean;
+  status?: 'published' | 'draft';
+}
+
+export type EventCategory =
+  | 'Rapat Anggota'
+  | 'Rapat Pengurus'
+  | 'Musyawarah'
+  | 'Pendidikan dan Pelatihan'
+  | 'Kegiatan Sosial'
+  | 'Aksi Organisasi';
+
+export interface UnionEvent {
+  id: string;
+  title: string;
+  category: EventCategory;
+  date: string; // YYYY-MM-DD
+  time: string;
+  location: string;
+  description: string;
+  quota: number;
+  registeredUserIds: string[];
+  registeredGuests: { name: string; department: string; email: string }[];
+  status: 'terbuka' | 'penuh' | 'selesai';
+}
+
+export interface Announcement {
+  id: string;
+  title: string;
+  content: string;
+  priority: 'penting' | 'reguler';
+  publishedAt: string;
+  active: boolean;
+}
+
+export interface Aspiration {
+  id: string;
+  userId: string;
+  authorName: string;
+  isAnonymous: boolean;
+  departmentId: string;
+  departmentName: string;
+  title: string;
+  content: string;
+  createdAt: string;
+  status: 'Baru' | 'Ditinjau' | 'Diakomodasi';
+  officialResponse?: string;
+}
+
+export interface Complaint {
+  id: string;
+  ticketNumber: string;
+  userId: string;
+  authorName: string;
+  departmentId: string;
+  departmentName: string;
+  category: 'Upah & Lembur' | 'Keselamatan Kerja (K3)' | 'Status Kerja & Mutasi' | 'Disiplin & SP' | 'Lainnya';
+  urgency: 'Normal' | 'Tinggi' | 'Mendesak';
+  subject: string;
+  chronology: string;
+  createdAt: string;
+  status: 'Diajukan' | 'Verifikasi' | 'Mediasi Bipartit' | 'Selesai';
+  assignedOfficer?: string;
+  resolutionNotes?: string;
+}
+
+export interface Consultation {
+  id: string;
+  userId: string;
+  memberName: string;
+  departmentName: string;
+  topic: string;
+  createdAt: string;
+  status: 'Menunggu Balasan' | 'Aktif' | 'Ditutup';
+  messages: {
+    id: string;
+    senderName: string;
+    senderRole: UserRole;
+    text: string;
+    timestamp: string;
+  }[];
+}
+
+export interface PollOption {
+  id: string;
+  label: string;
+  votes: number;
+}
+
+export interface Poll {
+  id: string;
+  title: string;
+  description: string;
+  deadline: string;
+  active: boolean;
+  options: PollOption[];
+  votedUserIds: string[];
+}
+
+export interface ForumReply {
+  id: string;
+  authorId: string;
+  authorName: string;
+  departmentName: string;
+  content: string;
+  createdAt: string;
+}
+
+export interface ForumThread {
+  id: string;
+  authorId: string;
+  authorName: string;
+  departmentName: string;
+  topic: 'PKB & Regulasi' | 'K3 & Lingkungan Kerja' | 'Kesejahteraan' | 'Umum';
+  title: string;
+  content: string;
+  createdAt: string;
+  replies: ForumReply[];
+}
+
+export interface UnionDocument {
+  id: string;
+  title: string;
+  category: 'AD/ART' | 'PKB' | 'Peraturan Perusahaan' | 'Notulen Rapat' | 'Formulir Advokasi';
+  version: string;
+  updatedAt: string;
+  fileSize: string;
+  summary: string;
+  contentPreview: string;
+  memberOnly: boolean;
+}
+
+export interface DuesRecord {
+  id: string;
+  userId: string;
+  memberName: string;
+  period: string; // e.g. 'November 2026'
+  amount: number;
+  method: 'Potong Gaji (Payroll)' | 'Transfer Rekening SPM';
+  status: 'Lunas' | 'Menunggu Verifikasi' | 'Tertunggak';
+  paidAt?: string;
+}
+
+export interface FinanceEntry {
+  id: string;
+  date: string;
+  type: 'pemasukan' | 'pengeluaran';
+  category: string;
+  description: string;
+  amount: number;
+  recordedBy: string;
+}
+
+export interface NotificationItem {
+  id: string;
+  userId: string | 'all';
+  title: string;
+  message: string;
+  createdAt: string;
+  readBy: string[];
+}
+
+export interface ContactMessage {
+  id: string;
+  name: string;
+  email: string;
+  department: string;
+  subject: string;
+  message: string;
+  createdAt: string;
+  status: 'Belum Dibaca' | 'Ditindaklanjuti';
+}
+
+export type PublicPageKey =
+  | 'beranda'
+  | 'tentang'
+  | 'struktur'
+  | 'departemen'
+  | 'berita'
+  | 'agenda'
+  | 'ketenagakerjaan'
+  | 'kontak';
+
+export interface SystemSettings {
+  organizationName: string;
+  shortName: string;
+  companySector: string;
+  activePeriod: string;
+  monthlyDuesAmount: number;
+  monthlyMemberGrowthTarget?: number;
+  secretariatAddress: string;
+  officialEmail: string;
+  officialPhone: string;
+  registrationOpen: boolean;
+  chairmanWelcomeQuote: string;
+  chairmanName: string;
+  guestAllowedPages: PublicPageKey[];
+}
+
+export interface AuditLog {
+  id: string;
+  timestamp: string;
+  actorName: string;
+  actorRole: string;
+  action: string;
+  target: string;
+}
+
+export interface LoginLog {
+  id: string;
+  timestamp: string;
+  userId: string;
+  identifier: string;
+  name: string;
+  memberId: string;
+  role: string;
+  event: 'Login' | 'Logout';
+  status: 'Berhasil' | 'Gagal';
+  reason: string;
+  ipAddress: string;
+  userAgent: string;
+}
+
+export interface SpmDatabase {
+  users: UserAccount[];
+  officers: OrgOfficer[];
+  departments: Department[];
+  news: NewsArticle[];
+  events: UnionEvent[];
+  announcements: Announcement[];
+  aspirations: Aspiration[];
+  complaints: Complaint[];
+  consultations: Consultation[];
+  polls: Poll[];
+  forumThreads: ForumThread[];
+  documents: UnionDocument[];
+  mediaAssets: MediaAsset[];
+  dues: DuesRecord[];
+  financeEntries: FinanceEntry[];
+  notifications: NotificationItem[];
+  contactMessages: ContactMessage[];
+  settings: SystemSettings;
+  auditLogs: AuditLog[];
+  loginLogs: LoginLog[];
+}

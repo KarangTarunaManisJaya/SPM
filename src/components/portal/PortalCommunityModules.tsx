@@ -1,0 +1,629 @@
+import React, { useEffect, useState } from 'react';
+import { CheckCircle2, FileText, Calendar, MapPin, Send, Bell, X, Download, ExternalLink } from 'lucide-react';
+import { api, PortalWorkspaceResponse } from '../../lib/api';
+import { UnionDocument } from '../../types/spm';
+import { buildGoogleCalendarUrl, downloadIcsFile } from '../../lib/calendarExport';
+
+interface PortalCommunityModulesProps {
+  activeTab: 'voting' | 'forum' | 'kegiatan' | 'dokumen' | 'iuran' | 'notifikasi';
+  workspace: PortalWorkspaceResponse;
+  onRefresh: () => Promise<void>;
+}
+
+export const PortalCommunityModules: React.FC<PortalCommunityModulesProps> = ({
+  activeTab,
+  workspace,
+  onRefresh,
+}) => {
+  const [selectedChoices, setSelectedChoices] = useState<Record<string, string>>({});
+  const [forumTopic, setForumTopic] = useState('PKB & Regulasi');
+  const [forumTitle, setForumTitle] = useState('');
+  const [forumContent, setForumContent] = useState('');
+  const [forumReplies, setForumReplies] = useState<Record<string, string>>({});
+  const [docPreview, setDocPreview] = useState<UnionDocument | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState('');
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    setNotice('');
+    setError('');
+  }, [activeTab]);
+
+  const handleVote = async (pollId: string) => {
+    const optionId = selectedChoices[pollId];
+    if (!optionId) return;
+    setBusy(true);
+    setNotice('');
+    setError('');
+    try {
+      await api.votePoll(pollId, optionId);
+      setNotice('Suara Anda telah terekam secara demokratis dan rahasia.');
+      await onRefresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Gagal mengirim suara voting.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleCreateThread = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      await api.createForumThread({ topic: forumTopic, title: forumTitle, content: forumContent });
+      setForumTitle('');
+      setForumContent('');
+      setNotice('Topik diskusi baru berhasil diterbitkan.');
+      await onRefresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Gagal membuat topik diskusi.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleReplyThread = async (threadId: string) => {
+    const txt = forumReplies[threadId]?.trim();
+    if (!txt) return;
+    setBusy(true);
+    setError('');
+    try {
+      await api.replyForumThread(threadId, txt);
+      setForumReplies({ ...forumReplies, [threadId]: '' });
+      await onRefresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Gagal mengirim tanggapan diskusi.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleEventRegister = async (eventId: string) => {
+    setBusy(true);
+    setNotice('');
+    setError('');
+    try {
+      await api.registerEvent(eventId);
+      setNotice('Pendaftaran kegiatan Anda berhasil dikonfirmasi.');
+      await onRefresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Gagal mendaftar kegiatan.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleMarkRead = async (notifId: string) => {
+    setError('');
+    try {
+      await api.markNotificationRead(notifId);
+      await onRefresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Gagal menandai notifikasi telah dibaca.');
+    }
+  };
+
+  if (activeTab === 'voting') {
+    return (
+      <div className="space-y-6">
+        <div>
+          <h1 className="text-xl font-bold text-slate-900">Voting dan Polling Anggota</h1>
+          <p className="text-sm text-slate-500">
+            Sistem e-voting satu anggota satu suara untuk keputusan strategis organisasi.
+          </p>
+        </div>
+
+        {notice && (
+          <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-medium text-emerald-800">
+            {notice}
+          </div>
+        )}
+        {error && (
+          <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-xs font-medium text-red-700">
+            {error}
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+          {workspace.polls.map((poll) => {
+            const hasVoted = poll.votedUserIds.includes(workspace.user.id);
+            const totalVotes = poll.options.reduce((s, o) => s + o.votes, 0);
+
+            return (
+              <div key={poll.id} className="rounded-xl border border-slate-200 bg-white p-6">
+                <div className="flex items-center justify-between text-xs text-slate-500">
+                  <span className={`font-semibold ${poll.active ? 'text-emerald-700' : 'text-slate-500'}`}>
+                    {poll.active ? 'Sedang Berlangsung' : 'Ditutup'}
+                  </span>
+                  <span className="font-mono tabular-nums">Batas: {poll.deadline} · {totalVotes} Suara</span>
+                </div>
+                <h2 className="mt-2 text-lg font-bold text-slate-900">{poll.title}</h2>
+                <p className="mt-1 text-sm text-slate-600">{poll.description}</p>
+
+                <div className="mt-5 space-y-3">
+                  {poll.options.map((opt) => {
+                    const pct = totalVotes > 0 ? Math.round((opt.votes / totalVotes) * 100) : 0;
+                    const chosen = selectedChoices[poll.id] === opt.id;
+
+                    if (hasVoted || !poll.active) {
+                      return (
+                        <div key={opt.id} className="space-y-1">
+                          <div className="flex items-center justify-between text-xs">
+                            <span className="font-medium text-slate-800">{opt.label}</span>
+                            <span className="font-mono font-semibold text-slate-900 tabular-nums">
+                              {pct}% ({opt.votes})
+                            </span>
+                          </div>
+                          <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100">
+                            <div className="h-full bg-blue-900" style={{ width: `${pct}%` }} />
+                          </div>
+                        </div>
+                      );
+                    }
+
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setSelectedChoices({ ...selectedChoices, [poll.id]: opt.id })}
+                        className={`block w-full rounded-lg border px-4 py-3 text-left text-sm transition-colors ${
+                          chosen
+                            ? 'border-blue-900 bg-blue-50 font-semibold text-blue-900'
+                            : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="mt-5 border-t border-slate-100 pt-4">
+                  {hasVoted ? (
+                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700">
+                      <CheckCircle2 className="h-4 w-4" />
+                      Anda sudah memberikan suara pada voting ini
+                    </span>
+                  ) : poll.active ? (
+                    <button
+                      type="button"
+                      disabled={!selectedChoices[poll.id] || busy}
+                      onClick={() => handleVote(poll.id)}
+                      className="rounded-lg bg-blue-900 px-5 py-2 text-xs font-semibold text-white hover:bg-blue-950 disabled:bg-slate-300"
+                    >
+                      Kirim Suara Saya
+                    </button>
+                  ) : null}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    );
+  }
+
+  if (activeTab === 'forum') {
+    return (
+      <div className="space-y-6">
+        <div>
+          <h1 className="text-xl font-bold text-slate-900">Forum Diskusi Anggota</h1>
+          <p className="text-sm text-slate-500">
+            Ruang diskusi terbuka antar pekerja lintas 24 departemen mengenai PKB, K3, dan kesejahteraan.
+          </p>
+        </div>
+
+        {notice && (
+          <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-medium text-emerald-800">
+            {notice}
+          </div>
+        )}
+        {error && (
+          <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-xs font-medium text-red-700">
+            {error}
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">
+          <form onSubmit={handleCreateThread} className="lg:col-span-4 space-y-4 rounded-xl border border-slate-200 bg-white p-6 self-start">
+            <h2 className="text-base font-bold text-slate-900">Buat Topik Diskusi Baru</h2>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-700">Kategori Topik</label>
+              <select
+                value={forumTopic}
+                onChange={(e) => setForumTopic(e.target.value)}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-900 focus:outline-hidden"
+              >
+                <option value="PKB & Regulasi">PKB & Regulasi</option>
+                <option value="K3 & Lingkungan Kerja">K3 & Lingkungan Kerja</option>
+                <option value="Kesejahteraan">Kesejahteraan</option>
+                <option value="Umum">Umum</option>
+              </select>
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-700">Judul Diskusi</label>
+              <input
+                type="text"
+                required
+                value={forumTitle}
+                onChange={(e) => setForumTitle(e.target.value)}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-900 focus:outline-hidden"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-700">Isi Diskusi</label>
+              <textarea
+                rows={4}
+                required
+                value={forumContent}
+                onChange={(e) => setForumContent(e.target.value)}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-900 focus:outline-hidden"
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={busy}
+              className="w-full rounded-lg bg-blue-900 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-950"
+            >
+              Terbitkan Topik
+            </button>
+          </form>
+
+          <div className="lg:col-span-8 space-y-5">
+            {workspace.forumThreads.map((th) => (
+              <div key={th.id} className="rounded-xl border border-slate-200 bg-white p-6">
+                <div className="flex items-center justify-between text-xs text-slate-500">
+                  <span>{th.topic} · {th.authorName} ({th.departmentName})</span>
+                  <span className="font-mono tabular-nums">{th.createdAt}</span>
+                </div>
+                <h3 className="mt-1.5 text-base font-bold text-slate-900">{th.title}</h3>
+                <p className="mt-1.5 text-sm leading-relaxed text-slate-600">{th.content}</p>
+
+                {th.replies.length > 0 && (
+                  <div className="mt-4 space-y-2.5 border-t border-slate-100 pt-4">
+                    {th.replies.map((rep) => (
+                      <div key={rep.id} className="rounded-lg bg-slate-50 p-3 text-xs">
+                        <div className="flex items-center justify-between text-slate-500">
+                          <span className="font-semibold text-slate-800">{rep.authorName} ({rep.departmentName})</span>
+                          <span className="font-mono tabular-nums">{rep.createdAt}</span>
+                        </div>
+                        <p className="mt-1 text-slate-700">{rep.content}</p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <div className="mt-4 flex gap-2 border-t border-slate-100 pt-3">
+                  <input
+                    type="text"
+                    value={forumReplies[th.id] || ''}
+                    onChange={(e) => setForumReplies({ ...forumReplies, [th.id]: e.target.value })}
+                    placeholder="Tulis tanggapan Anda..."
+                    className="flex-1 rounded-lg border border-slate-300 px-3 py-1.5 text-xs focus:border-blue-900 focus:outline-hidden"
+                  />
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => handleReplyThread(th.id)}
+                    className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800"
+                  >
+                    <Send className="h-3 w-3" />
+                    Kirim
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (activeTab === 'kegiatan') {
+    const myRegisteredEvents = workspace.events.filter((ev) =>
+      ev.registeredUserIds.includes(workspace.user.id)
+    );
+
+    const handleExportAllIcs = () => {
+      downloadIcsFile(workspace.events, 'semua-agenda-spm-farmasi.ics');
+      setNotice(`Berhasil mengekspor ${workspace.events.length} agenda kegiatan ke format iCal (.ics).`);
+    };
+
+    const handleExportMineIcs = () => {
+      downloadIcsFile(myRegisteredEvents, 'agenda-terdaftar-spm.ics');
+      setNotice(`Berhasil mengekspor ${myRegisteredEvents.length} agenda terdaftar Anda ke format iCal (.ics).`);
+    };
+
+    return (
+      <div className="space-y-6">
+        <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+          <div>
+            <h1 className="text-xl font-bold text-slate-900">Kegiatan dan Pendaftaran Anggota</h1>
+            <p className="text-sm text-slate-500">
+              Daftar seluruh agenda organisasi, status keikutsertaan, serta ekspor ke iCal (.ics) dan Google Calendar.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 self-start">
+            {myRegisteredEvents.length > 0 && (
+              <button
+                type="button"
+                onClick={handleExportMineIcs}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50"
+              >
+                <Download className="h-3.5 w-3.5" />
+                Ekspor Agenda Saya (.ics)
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={workspace.events.length === 0}
+              onClick={handleExportAllIcs}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-blue-900 bg-white px-3.5 py-2 text-xs font-semibold text-blue-900 transition-colors hover:bg-blue-50 disabled:opacity-50"
+            >
+              <Download className="h-3.5 w-3.5" />
+              Ekspor Semua ke iCal (.ics)
+            </button>
+          </div>
+        </div>
+
+        {notice && (
+          <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-medium text-emerald-800">
+            {notice}
+          </div>
+        )}
+        {error && (
+          <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-xs font-medium text-red-700">
+            {error}
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+          {workspace.events.map((ev) => {
+            const registered = ev.registeredUserIds.includes(workspace.user.id);
+            const total = ev.registeredUserIds.length + ev.registeredGuests.length;
+            return (
+              <div key={ev.id} className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-6">
+                <div>
+                  <div className="flex items-center justify-between text-xs text-slate-500">
+                    <span className="font-semibold text-blue-900">{ev.category}</span>
+                    <span className="font-mono tabular-nums">{total}/{ev.quota} peserta</span>
+                  </div>
+                  <h2 className="mt-1.5 text-base font-bold text-slate-900">{ev.title}</h2>
+                  <p className="mt-1.5 text-sm text-slate-600">{ev.description}</p>
+                  <div className="mt-3 space-y-1 text-xs text-slate-500">
+                    <p className="flex items-center gap-1.5">
+                      <Calendar className="h-3.5 w-3.5" />
+                      <span className="font-mono tabular-nums">{ev.date}</span> · {ev.time}
+                    </p>
+                    <p className="flex items-center gap-1.5">
+                      <MapPin className="h-3.5 w-3.5" />
+                      {ev.location}
+                    </p>
+                  </div>
+                </div>
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4">
+                  <div>
+                    {registered ? (
+                      <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700">
+                        <CheckCircle2 className="h-4 w-4" />
+                        Anda Terdaftar Sebagai Peserta
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={busy || total >= ev.quota}
+                        onClick={() => handleEventRegister(ev.id)}
+                        className="rounded-lg bg-blue-900 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-950 disabled:bg-slate-300"
+                      >
+                        {total >= ev.quota ? 'Kuota Penuh' : 'Daftar Sekarang'}
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        downloadIcsFile([ev], `agenda-${ev.id}.ics`);
+                        setNotice(`File iCal untuk "${ev.title}" berhasil diunduh.`);
+                      }}
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-100"
+                      title="Unduh file iCalendar (.ics)"
+                    >
+                      <Download className="h-3 w-3" />
+                      .ics
+                    </button>
+                    <a
+                      href={buildGoogleCalendarUrl(ev)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-blue-900 transition-colors hover:border-blue-300 hover:bg-blue-50"
+                      title="Tambahkan langsung ke Google Calendar"
+                    >
+                      Google Calendar
+                      <ExternalLink className="h-3 w-3" />
+                    </a>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    );
+  }
+
+  if (activeTab === 'dokumen') {
+    return (
+      <div className="space-y-6">
+        <div>
+          <h1 className="text-xl font-bold text-slate-900">Repositori Dokumen Anggota</h1>
+          <p className="text-sm text-slate-500">Naskah resmi AD/ART, PKB, formulir surat kuasa advokasi, dan notulen rapat.</p>
+        </div>
+
+        <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+          {workspace.documents.map((doc) => (
+            <div key={doc.id} className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-6">
+              <div>
+                <div className="flex items-center justify-between text-xs text-slate-500">
+                  <span className="font-semibold text-blue-900">{doc.category}</span>
+                  <span className="font-mono">{doc.version} · {doc.fileSize}</span>
+                </div>
+                <h2 className="mt-1.5 text-base font-bold text-slate-900">{doc.title}</h2>
+                <p className="mt-1.5 text-sm text-slate-600">{doc.summary}</p>
+              </div>
+              <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-4 text-xs">
+                <span className="font-mono text-slate-500">Diperbarui {doc.updatedAt}</span>
+                <button
+                  type="button"
+                  onClick={() => setDocPreview(doc)}
+                  className="inline-flex items-center gap-1.5 font-semibold text-blue-900 hover:underline"
+                >
+                  <FileText className="h-3.5 w-3.5" />
+                  Baca Naskah
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+
+        {docPreview && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
+            <div className="w-full max-w-2xl rounded-xl border border-slate-200 bg-white shadow-xl">
+              <div className="flex items-center justify-between border-b border-slate-200 px-6 py-4">
+                <div>
+                  <p className="text-xs font-semibold text-blue-900">{docPreview.category} · {docPreview.version}</p>
+                  <h3 className="text-base font-bold text-slate-900">{docPreview.title}</h3>
+                </div>
+                <button type="button" onClick={() => setDocPreview(null)} className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100">
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+              <div className="p-6 space-y-4">
+                <p className="text-sm text-slate-600">{docPreview.summary}</p>
+                <div className="rounded-lg border border-slate-200 bg-slate-50 p-4 font-serif text-sm leading-relaxed text-slate-800 whitespace-pre-line">
+                  {docPreview.contentPreview}
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  if (activeTab === 'iuran') {
+    const totalPaid = workspace.myDues
+      .filter((d) => d.status === 'Lunas')
+      .reduce((sum, d) => sum + d.amount, 0);
+
+    return (
+      <div className="space-y-6">
+        <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+          <div>
+            <h1 className="text-xl font-bold text-slate-900">Informasi Iuran Anggota</h1>
+            <p className="text-sm text-slate-500">
+              Iuran wajib bulanan sebesar Rp {workspace.settings.monthlyDuesAmount.toLocaleString('id-ID')} melalui pemotongan payroll resmi.
+            </p>
+          </div>
+          <div className="rounded-lg border border-slate-200 bg-white px-5 py-3 text-right">
+            <p className="text-xs text-slate-500">Total Iuran Terverifikasi</p>
+            <p className="font-mono text-xl font-bold text-emerald-700 tabular-nums">
+              Rp {totalPaid.toLocaleString('id-ID')}
+            </p>
+          </div>
+        </div>
+
+        <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+          <table className="w-full text-left text-sm">
+            <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
+              <tr>
+                <th className="px-4 py-3">Periode Iuran</th>
+                <th className="px-4 py-3">Metode Pembayaran</th>
+                <th className="px-4 py-3">Tanggal Catat</th>
+                <th className="px-4 py-3 text-right">Nominal</th>
+                <th className="px-4 py-3 text-right">Status</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {workspace.myDues.map((d) => (
+                <tr key={d.id}>
+                  <td className="px-4 py-3 font-medium text-slate-900">{d.period}</td>
+                  <td className="px-4 py-3 text-xs text-slate-600">{d.method}</td>
+                  <td className="px-4 py-3 font-mono text-xs text-slate-500 tabular-nums">{d.paidAt || '-'}</td>
+                  <td className="px-4 py-3 text-right font-mono text-sm font-semibold text-slate-900 tabular-nums">
+                    Rp {d.amount.toLocaleString('id-ID')}
+                  </td>
+                  <td className="px-4 py-3 text-right text-xs font-semibold">
+                    <span className={d.status === 'Lunas' ? 'text-emerald-700' : 'text-amber-700'}>
+                      {d.status}
+                    </span>
+                  </td>
+                </tr>
+              ))}
+              {workspace.myDues.length === 0 && (
+                <tr>
+                  <td colSpan={5} className="px-4 py-8 text-center text-sm text-slate-500">
+                    Belum ada riwayat catatan iuran pada akun Anda.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    );
+  }
+
+  // NOTIFIKASI
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-xl font-bold text-slate-900">Pusat Notifikasi Anggota</h1>
+        <p className="text-sm text-slate-500">Pembaruan status pengaduan, pengumuman organisasi, dan jadwal voting.</p>
+      </div>
+
+      {error && (
+        <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-xs font-medium text-red-700">
+          {error}
+        </div>
+      )}
+
+      <div className="space-y-3">
+        {workspace.notifications.map((n) => {
+          const isRead = n.readBy.includes(workspace.user.id);
+          return (
+            <div
+              key={n.id}
+              className={`flex items-start justify-between gap-4 rounded-xl border p-5 ${
+                isRead ? 'border-slate-200 bg-white' : 'border-blue-200 bg-blue-50/40'
+              }`}
+            >
+              <div className="flex items-start gap-3">
+                <Bell className={`mt-0.5 h-4 w-4 shrink-0 ${isRead ? 'text-slate-400' : 'text-blue-900'}`} />
+                <div>
+                  <p className="font-mono text-xs text-slate-500 tabular-nums">{n.createdAt}</p>
+                  <h3 className="mt-0.5 text-sm font-bold text-slate-900">{n.title}</h3>
+                  <p className="mt-1 text-sm text-slate-600">{n.message}</p>
+                </div>
+              </div>
+              {!isRead && (
+                <button
+                  type="button"
+                  onClick={() => handleMarkRead(n.id)}
+                  className="shrink-0 text-xs font-semibold text-blue-900 hover:underline"
+                >
+                  Tandai Dibaca
+                </button>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+};

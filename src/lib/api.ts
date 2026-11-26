@@ -1,0 +1,363 @@
+import {
+  Announcement,
+  Aspiration,
+  AuditLog,
+  Complaint,
+  Consultation,
+  ContactMessage,
+  Department,
+  DuesRecord,
+  EventCategory,
+  FinanceEntry,
+  ForumThread,
+  LoginLog,
+  MediaAsset,
+  NewsArticle,
+  NewsCategory,
+  NotificationItem,
+  OrgOfficer,
+  Poll,
+  PublicUser,
+  SystemSettings,
+  UnionDocument,
+  UnionEvent,
+} from '../types/spm';
+
+let inMemoryAuthToken: string | null = null;
+
+export function getStoredToken(): string | null {
+  return inMemoryAuthToken;
+}
+
+export function setStoredToken(token: string | null): void {
+  inMemoryAuthToken = token;
+}
+
+async function request<T>(url: string, options: RequestInit = {}): Promise<T> {
+  const token = getStoredToken();
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    ...(options.headers as Record<string, string> | undefined),
+  };
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+
+  const res = await fetch(url, { ...options, headers });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error((data as { error?: string }).error || 'Terjadi kesalahan pada server.');
+  }
+  return data as T;
+}
+
+export interface PublicOverviewResponse {
+  isAuthenticated?: boolean;
+  settings: SystemSettings;
+  stats: {
+    totalMembers: number;
+    activeDepartments: number;
+    totalDepartments: number;
+    activeOfficers: number;
+    resolvedCases: number;
+  };
+  officers: OrgOfficer[];
+  departments: Department[];
+  news: NewsArticle[];
+  events: UnionEvent[];
+  announcements: Announcement[];
+  publicAspirations: {
+    id: string;
+    departmentId: string;
+    departmentName: string;
+    title: string;
+    content: string;
+    createdAt: string;
+    status: string;
+    officialResponse?: string;
+    authorName: string;
+  }[];
+  publicDocuments: UnionDocument[];
+}
+
+export interface PortalWorkspaceResponse {
+  user: PublicUser;
+  settings: SystemSettings;
+  departments: Department[];
+  announcements: Announcement[];
+  myAspirations: Aspiration[];
+  departmentAspirations: Aspiration[];
+  myComplaints: Complaint[];
+  myConsultations: Consultation[];
+  polls: Poll[];
+  forumThreads: ForumThread[];
+  events: UnionEvent[];
+  documents: UnionDocument[];
+  myDues: DuesRecord[];
+  notifications: NotificationItem[];
+}
+
+export interface AdminOverviewResponse {
+  users: PublicUser[];
+  officers: OrgOfficer[];
+  departments: Department[];
+  aspirations: Aspiration[];
+  complaints: Complaint[];
+  consultations: Consultation[];
+  polls: Poll[];
+  events: UnionEvent[];
+  documents: UnionDocument[];
+  mediaAssets: MediaAsset[];
+  news: NewsArticle[];
+  announcements: Announcement[];
+  financeEntries: FinanceEntry[];
+  dues: DuesRecord[];
+  contactMessages: ContactMessage[];
+  settings: SystemSettings;
+  auditLogs: AuditLog[];
+  loginLogs: LoginLog[];
+}
+
+export const api = {
+  getPublicOverview: () => request<PublicOverviewResponse>('/api/public/overview'),
+
+  login: (identifier: string, password: string) =>
+    request<{ token: string; user: PublicUser }>('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ identifier, password }),
+    }),
+
+  logout: () =>
+    request<{ ok: boolean }>('/api/auth/logout', {
+      method: 'POST',
+    }),
+
+  register: (payload: {
+    name: string;
+    nik: string;
+    email: string;
+    password: string;
+    departmentId: string;
+    positionTitle?: string;
+    shift?: string;
+    phone?: string;
+  }) =>
+    request<{ token: string; user: PublicUser }>('/api/auth/register', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  me: () => request<{ user: PublicUser }>('/api/auth/me'),
+
+  registerEvent: (eventId: string, guest?: { name: string; department: string; email: string }) =>
+    request<{ event: UnionEvent }>(`/api/public/events/${eventId}/register`, {
+      method: 'POST',
+      body: JSON.stringify(guest || {}),
+    }),
+
+  sendContact: (payload: { name: string; email: string; department: string; subject: string; message: string }) =>
+    request<{ message: ContactMessage }>('/api/public/contact', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  // Portal Anggota
+  getPortalWorkspace: () => request<PortalWorkspaceResponse>('/api/portal/workspace'),
+
+  updateProfile: (payload: Partial<PublicUser>) =>
+    request<{ user: PublicUser }>('/api/portal/profile', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+
+  submitAspiration: (payload: { departmentId: string; title: string; content: string; isAnonymous: boolean }) =>
+    request<{ aspiration: Aspiration }>('/api/portal/aspirations', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  submitComplaint: (payload: {
+    category: string;
+    urgency: string;
+    subject: string;
+    chronology: string;
+    departmentId: string;
+  }) =>
+    request<{ complaint: Complaint }>('/api/portal/complaints', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  createConsultation: (payload: { topic: string; text: string }) =>
+    request<{ consultation: Consultation }>('/api/portal/consultations', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  replyConsultation: (id: string, text: string) =>
+    request<{ consultation: Consultation }>(`/api/portal/consultations/${id}/reply`, {
+      method: 'POST',
+      body: JSON.stringify({ text }),
+    }),
+
+  votePoll: (pollId: string, optionId: string) =>
+    request<{ poll: Poll }>(`/api/portal/polls/${pollId}/vote`, {
+      method: 'POST',
+      body: JSON.stringify({ optionId }),
+    }),
+
+  createForumThread: (payload: { topic: string; title: string; content: string }) =>
+    request<{ thread: ForumThread }>('/api/portal/forum', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  replyForumThread: (threadId: string, content: string) =>
+    request<{ thread: ForumThread }>(`/api/portal/forum/${threadId}/reply`, {
+      method: 'POST',
+      body: JSON.stringify({ content }),
+    }),
+
+  markNotificationRead: (id: string) =>
+    request<{ ok: boolean }>(`/api/portal/notifications/${id}/read`, { method: 'POST' }),
+
+  askPortalChatbot: (payload: {
+    message: string;
+    history: { role: 'user' | 'model'; text: string }[];
+  }) =>
+    request<{ reply: string; sources: string[] }>('/api/portal/chatbot', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  verifyKtaQr: (qrPayload: string) =>
+    request<{
+      valid: boolean;
+      statusLabel: string;
+      reason: string;
+      verifiedAt: string;
+      certificateCode: string;
+      member: {
+        memberId: string;
+        nik: string;
+        name: string;
+        role: string;
+        departmentName: string;
+        positionTitle: string;
+        shift: string;
+        joinDate: string;
+        status: string;
+        latestDuesStatus: string;
+      } | null;
+    }>('/api/kta/verify', {
+      method: 'POST',
+      body: JSON.stringify({ qrPayload }),
+    }),
+
+  // Panel Pengurus & Admin
+  getAdminOverview: () => request<AdminOverviewResponse>('/api/admin/overview'),
+
+  adminCreateUser: (payload: Record<string, unknown>) =>
+    request<{ user: PublicUser }>('/api/admin/users', { method: 'POST', body: JSON.stringify(payload) }),
+
+  adminUpdateUser: (id: string, payload: Record<string, unknown>) =>
+    request<{ user: PublicUser }>(`/api/admin/users/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),
+
+  adminCreateOfficer: (payload: Record<string, unknown>) =>
+    request<{ officer: OrgOfficer }>('/api/admin/officers', { method: 'POST', body: JSON.stringify(payload) }),
+
+  adminDeleteOfficer: (id: string) =>
+    request<{ ok: boolean }>(`/api/admin/officers/${id}`, { method: 'DELETE' }),
+
+  adminCreateDepartment: (payload: Record<string, unknown>) =>
+    request<{ department: Department }>('/api/admin/departments', { method: 'POST', body: JSON.stringify(payload) }),
+
+  adminUpdateDepartment: (id: string, payload: Record<string, unknown>) =>
+    request<{ department: Department }>(`/api/admin/departments/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),
+
+  adminUpdateAspiration: (id: string, payload: { status: string; officialResponse: string }) =>
+    request<{ aspiration: Aspiration }>(`/api/admin/aspirations/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),
+
+  adminUpdateComplaint: (id: string, payload: { status: string; assignedOfficer?: string; resolutionNotes?: string }) =>
+    request<{ complaint: Complaint }>(`/api/admin/complaints/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),
+
+  adminCreatePoll: (payload: { title: string; description: string; deadline: string; options: string[] }) =>
+    request<{ poll: Poll }>('/api/admin/polls', { method: 'POST', body: JSON.stringify(payload) }),
+
+  adminTogglePoll: (id: string, active: boolean) =>
+    request<{ poll: Poll }>(`/api/admin/polls/${id}`, { method: 'PUT', body: JSON.stringify({ active }) }),
+
+  adminCreateEvent: (payload: {
+    title: string;
+    category: EventCategory;
+    date: string;
+    time: string;
+    location: string;
+    description: string;
+    quota: number;
+  }) => request<{ event: UnionEvent }>('/api/admin/events', { method: 'POST', body: JSON.stringify(payload) }),
+
+  adminDeleteEvent: (id: string) =>
+    request<{ ok: boolean }>(`/api/admin/events/${id}`, { method: 'DELETE' }),
+
+  adminCreateNews: (payload: Partial<Omit<NewsArticle, 'id' | 'readTime'>> & { title: string; category: NewsCategory; content: string }) =>
+    request<{ article: NewsArticle }>('/api/admin/news', { method: 'POST', body: JSON.stringify(payload) }),
+
+  adminUpdateNews: (id: string, payload: Partial<Omit<NewsArticle, 'id' | 'readTime'>>) =>
+    request<{ article: NewsArticle }>(`/api/admin/news/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),
+
+  adminDeleteNews: (id: string) =>
+    request<{ ok: boolean }>(`/api/admin/news/${id}`, { method: 'DELETE' }),
+
+  adminCreateAnnouncement: (payload: { title: string; content: string; priority: 'penting' | 'reguler' }) =>
+    request<{ announcement: Announcement }>('/api/admin/announcements', { method: 'POST', body: JSON.stringify(payload) }),
+
+  adminToggleAnnouncement: (id: string, active: boolean) =>
+    request<{ announcement: Announcement }>(`/api/admin/announcements/${id}`, { method: 'PUT', body: JSON.stringify({ active }) }),
+
+  adminCreateDocument: (payload: Record<string, unknown>) =>
+    request<{ document: UnionDocument }>('/api/admin/documents', { method: 'POST', body: JSON.stringify(payload) }),
+
+  adminDeleteDocument: (id: string) =>
+    request<{ ok: boolean }>(`/api/admin/documents/${id}`, { method: 'DELETE' }),
+
+  adminUploadMedia: (
+    items: Array<{
+      name: string;
+      kind: 'photo' | 'document';
+      fileType: string;
+      fileSize: string;
+      sizeBytes?: number;
+      url: string;
+      caption?: string;
+    }>
+  ) =>
+    request<{ added: MediaAsset[]; mediaAssets: MediaAsset[] }>('/api/admin/media', {
+      method: 'POST',
+      body: JSON.stringify({ items }),
+    }),
+
+  adminDeleteMedia: (id: string) =>
+    request<{ ok: boolean; mediaAssets: MediaAsset[] }>(`/api/admin/media/${id}`, { method: 'DELETE' }),
+
+  adminBulkDeleteMedia: (payload: { ids?: string[]; unusedOnly?: boolean }) =>
+    request<{ deletedIds: string[]; deletedCount: number; skippedUsedCount: number; mediaAssets: MediaAsset[] }>(
+      '/api/admin/media/bulk-delete',
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }
+    ),
+
+  adminCreateFinance: (payload: { date: string; type: 'pemasukan' | 'pengeluaran'; category: string; description: string; amount: number }) =>
+    request<{ entry: FinanceEntry }>('/api/admin/finance', { method: 'POST', body: JSON.stringify(payload) }),
+
+  adminUpdateSettings: (payload: Partial<SystemSettings>) =>
+    request<{ settings: SystemSettings }>('/api/admin/settings', { method: 'PUT', body: JSON.stringify(payload) }),
+
+  adminUpdateMemberGrowthTarget: (target: number) =>
+    request<{ settings: SystemSettings }>('/api/admin/member-growth-target', {
+      method: 'PUT',
+      body: JSON.stringify({ target }),
+    }),
+};

@@ -1,0 +1,6 @@
+{
+  "name": "SPM Farmasi — Sistem Informasi Serikat Pekerja Mandiri",
+  "description": "Portal publik, layanan anggota, dan panel manajemen organisasi Serikat Pekerja Mandiri sektor industri farmasi.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

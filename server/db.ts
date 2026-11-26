@@ -1,0 +1,480 @@
+import crypto from 'crypto';
+import fs from 'fs';
+import path from 'path';
+import { createClient, type Client, type InStatement } from '@libsql/client';
+import { MediaAsset, SpmDatabase, UserAccount, PublicUser, LoginLog } from '../src/types/spm.js';
+import { createSeedDatabase } from './seedData.js';
+
+const DATA_DIR = path.resolve(process.cwd(), 'data');
+const LEGACY_JSON_FILE = path.join(DATA_DIR, 'spm-database.json');
+const LOCAL_LIBSQL_FILE = path.join(DATA_DIR, 'spm-turso.db');
+
+type CollectionKey = Exclude<keyof SpmDatabase, 'settings'>;
+
+const COLLECTION_TABLES: ReadonlyArray<{ key: CollectionKey; table: string }> = [
+  { key: 'users', table: 'spm_users' },
+  { key: 'officers', table: 'spm_officers' },
+  { key: 'departments', table: 'spm_departments' },
+  { key: 'news', table: 'spm_news' },
+  { key: 'events', table: 'spm_events' },
+  { key: 'announcements', table: 'spm_announcements' },
+  { key: 'aspirations', table: 'spm_aspirations' },
+  { key: 'complaints', table: 'spm_complaints' },
+  { key: 'consultations', table: 'spm_consultations' },
+  { key: 'polls', table: 'spm_polls' },
+  { key: 'forumThreads', table: 'spm_forum_threads' },
+  { key: 'documents', table: 'spm_documents' },
+  { key: 'mediaAssets', table: 'spm_media_assets' },
+  { key: 'dues', table: 'spm_dues' },
+  { key: 'financeEntries', table: 'spm_finance_entries' },
+  { key: 'notifications', table: 'spm_notifications' },
+  { key: 'contactMessages', table: 'spm_contact_messages' },
+  { key: 'auditLogs', table: 'spm_audit_logs' },
+  { key: 'loginLogs', table: 'spm_login_logs' },
+];
+
+const SETTINGS_TABLE = 'spm_settings';
+
+let clientInstance: Client | null = null;
+let memoryDb: SpmDatabase | null = null;
+let initPromise: Promise<SpmDatabase> | null = null;
+let writeQueue: Promise<void> = Promise.resolve();
+const lastSavedHashes = new Map<string, string>();
+
+export function isRemoteTursoConfigured(): boolean {
+  const url = process.env.TURSO_DATABASE_URL?.trim();
+  return Boolean(url && !url.startsWith('MY_') && !url.includes('YOUR_'));
+}
+
+function getClient(): Client {
+  if (clientInstance) return clientInstance;
+
+  if (isRemoteTursoConfigured()) {
+    const url = process.env.TURSO_DATABASE_URL!.trim();
+    const authToken = process.env.TURSO_AUTH_TOKEN?.trim();
+    clientInstance = createClient(authToken ? { url, authToken } : { url });
+  } else {
+    if (!fs.existsSync(DATA_DIR)) {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+    }
+    clientInstance = createClient({ url: `file:${LOCAL_LIBSQL_FILE}` });
+  }
+
+  return clientInstance;
+}
+
+function hashSerialized(raw: string): string {
+  return crypto.createHash('sha256').update(raw).digest('hex');
+}
+
+export function hashPassword(password: string): string {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(password, salt, 64).toString('hex');
+  return `scrypt$${salt}$${derived}`;
+}
+
+export function verifyPassword(password: string, stored: string): boolean {
+  if (!stored) return false;
+  if (stored.startsWith('scrypt$')) {
+    const parts = stored.split('$');
+    if (parts.length !== 3) return false;
+    const [, salt, hexHash] = parts;
+    if (!salt || !hexHash) return false;
+    try {
+      const expected = Buffer.from(hexHash, 'hex');
+      const actual = crypto.scryptSync(password, salt, 64);
+      if (expected.length !== actual.length) return false;
+      return crypto.timingSafeEqual(expected, actual);
+    } catch {
+      return false;
+    }
+  }
+  return stored === password;
+}
+
+function migrateUserPasswords(db: SpmDatabase): boolean {
+  let changed = false;
+  for (const u of db.users) {
+    if (u.password && !u.password.startsWith('scrypt$')) {
+      u.password = hashPassword(u.password);
+      changed = true;
+    }
+  }
+  return changed;
+}
+
+function normalizeDatabase(db: SpmDatabase): boolean {
+  let dirty = false;
+
+  if (!Array.isArray(db.users)) {
+    db.users = [];
+    dirty = true;
+  }
+
+  const hasSuperAdmin = db.users.some(
+    (u) => u.username?.toLowerCase() === 'administrator'
+  );
+  if (!hasSuperAdmin) {
+    db.users.unshift({
+      id: 'usr-superadmin',
+      memberId: 'SPM-ADM-0000',
+      nik: '00000001',
+      username: 'Administrator',
+      name: 'Administrator',
+      email: 'administrator@spmfarmasi.or.id',
+      password: hashPassword('Bautai123'),
+      role: 'admin',
+      departmentId: 'dept-24',
+      positionTitle: 'Administrator Utama Sistem (Full Access)',
+      shift: 'Non-Shift (Office)',
+      phone: '0811-9001-0000',
+      joinDate: '2018-01-01',
+      status: 'aktif',
+    });
+    dirty = true;
+  }
+
+  if (migrateUserPasswords(db)) {
+    dirty = true;
+  }
+
+  if (!db.settings) {
+    db.settings = createSeedDatabase().settings;
+    dirty = true;
+  }
+
+  if (!Array.isArray(db.settings.guestAllowedPages)) {
+    db.settings.guestAllowedPages = ['beranda', 'tentang', 'berita', 'kontak'];
+    dirty = true;
+  }
+
+  if (
+    typeof db.settings.monthlyMemberGrowthTarget !== 'number' ||
+    db.settings.monthlyMemberGrowthTarget <= 0
+  ) {
+    db.settings.monthlyMemberGrowthTarget = 20;
+    dirty = true;
+  }
+
+  if (!Array.isArray(db.loginLogs)) {
+    db.loginLogs = [];
+    dirty = true;
+  }
+
+  if (!Array.isArray(db.mediaAssets)) {
+    const seeded = createSeedDatabase();
+    const byUrl = new Map<string, MediaAsset>();
+    for (const asset of seeded.mediaAssets) {
+      byUrl.set(asset.url, asset);
+    }
+    let seq = 1;
+    for (const n of db.news || []) {
+      if (n.imageUrl && !byUrl.has(n.imageUrl)) {
+        byUrl.set(n.imageUrl, {
+          id: `med-mig-${seq++}`,
+          name: `${n.title.slice(0, 40).replace(/[^a-zA-Z0-9_-]+/g, '-')}.jpg`,
+          kind: 'photo',
+          fileType: 'Foto Berita',
+          fileSize: '-',
+          url: n.imageUrl,
+          caption: n.imageCaption,
+          uploadedAt: n.publishedAt || todayIso(),
+          uploadedBy: n.author || 'Admin',
+        });
+      }
+      for (const gUrl of n.galleryUrls || []) {
+        if (gUrl && !byUrl.has(gUrl)) {
+          byUrl.set(gUrl, {
+            id: `med-mig-${seq++}`,
+            name: `Galeri-${n.id}-${seq}.jpg`,
+            kind: 'photo',
+            fileType: 'Foto Galeri',
+            fileSize: '-',
+            url: gUrl,
+            uploadedAt: n.publishedAt || todayIso(),
+            uploadedBy: n.author || 'Admin',
+          });
+        }
+      }
+      for (const att of n.attachments || []) {
+        if (att.url && !byUrl.has(att.url)) {
+          byUrl.set(att.url, {
+            id: `med-mig-${seq++}`,
+            name: att.name,
+            kind:
+              att.fileType.toLowerCase().includes('foto') || att.url.startsWith('data:image/')
+                ? 'photo'
+                : 'document',
+            fileType: att.fileType,
+            fileSize: att.fileSize,
+            url: att.url,
+            uploadedAt: att.uploadedAt || todayIso(),
+            uploadedBy: n.author || 'Admin',
+          });
+        }
+      }
+    }
+    db.mediaAssets = Array.from(byUrl.values());
+    dirty = true;
+  }
+
+  return dirty;
+}
+
+async function ensureSchema(client: Client): Promise<void> {
+  const statements: InStatement[] = [
+    `CREATE TABLE IF NOT EXISTS ${SETTINGS_TABLE} (
+      id TEXT PRIMARY KEY,
+      data TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    )`,
+  ];
+
+  for (const { table } of COLLECTION_TABLES) {
+    statements.push(
+      `CREATE TABLE IF NOT EXISTS ${table} (
+        id TEXT PRIMARY KEY,
+        sort_order INTEGER NOT NULL,
+        data TEXT NOT NULL
+      )`
+    );
+    statements.push(
+      `CREATE INDEX IF NOT EXISTS idx_${table}_sort_order ON ${table} (sort_order)`
+    );
+  }
+
+  await client.batch(statements, 'write');
+}
+
+async function loadFromTurso(client: Client): Promise<SpmDatabase | null> {
+  const settingsRes = await client.execute({
+    sql: `SELECT data FROM ${SETTINGS_TABLE} WHERE id = ? LIMIT 1`,
+    args: ['default'],
+  });
+
+  if (settingsRes.rows.length === 0) {
+    return null;
+  }
+
+  const readQueries: InStatement[] = COLLECTION_TABLES.map(({ table }) => ({
+    sql: `SELECT data FROM ${table} ORDER BY sort_order ASC`,
+    args: [],
+  }));
+
+  const results = await client.batch(readQueries, 'read');
+  const parsed: Partial<SpmDatabase> = {
+    settings: JSON.parse(String(settingsRes.rows[0].data)) as SpmDatabase['settings'],
+  };
+
+  COLLECTION_TABLES.forEach(({ key }, idx) => {
+    const rows = results[idx]?.rows ?? [];
+    (parsed as Record<string, unknown>)[key] = rows.map((row) => JSON.parse(String(row.data)));
+  });
+
+  return parsed as SpmDatabase;
+}
+
+function buildPersistStatements(
+  db: SpmDatabase,
+  forceAll: boolean
+): { statements: InStatement[]; pendingHashes: Map<string, string> } {
+  const statements: InStatement[] = [];
+  const pendingHashes = new Map<string, string>();
+
+  const settingsJson = JSON.stringify(db.settings);
+  const settingsHash = hashSerialized(settingsJson);
+  if (forceAll || lastSavedHashes.get('settings') !== settingsHash) {
+    statements.push({
+      sql: `INSERT INTO ${SETTINGS_TABLE} (id, data, updated_at)
+            VALUES (?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at`,
+      args: ['default', settingsJson, formatNow()],
+    });
+    pendingHashes.set('settings', settingsHash);
+  }
+
+  for (const { key, table } of COLLECTION_TABLES) {
+    const items = Array.isArray(db[key]) ? db[key] : [];
+    const serializedCollection = JSON.stringify(items);
+    const colHash = hashSerialized(serializedCollection);
+
+    if (!forceAll && lastSavedHashes.get(key) === colHash) {
+      continue;
+    }
+
+    statements.push({
+      sql: `DELETE FROM ${table}`,
+      args: [],
+    });
+
+    items.forEach((item, index) => {
+      const recordId =
+        item && typeof item === 'object' && 'id' in item && typeof item.id === 'string' && item.id
+          ? item.id
+          : `${key}-${index}`;
+      statements.push({
+        sql: `INSERT INTO ${table} (id, sort_order, data) VALUES (?, ?, ?)`,
+        args: [recordId, index, JSON.stringify(item)],
+      });
+    });
+
+    pendingHashes.set(key, colHash);
+  }
+
+  return { statements, pendingHashes };
+}
+
+async function flushToTurso(client: Client, db: SpmDatabase, forceAll = false): Promise<void> {
+  const { statements, pendingHashes } = buildPersistStatements(db, forceAll);
+  if (statements.length === 0) return;
+
+  await client.batch(statements, 'write');
+  for (const [k, v] of pendingHashes.entries()) {
+    lastSavedHashes.set(k, v);
+  }
+}
+
+function snapshotCollectionHashes(db: SpmDatabase): void {
+  lastSavedHashes.set('settings', hashSerialized(JSON.stringify(db.settings)));
+  for (const { key } of COLLECTION_TABLES) {
+    const items = Array.isArray(db[key]) ? db[key] : [];
+    lastSavedHashes.set(key, hashSerialized(JSON.stringify(items)));
+  }
+}
+
+export async function initDb(): Promise<SpmDatabase> {
+  if (memoryDb) return memoryDb;
+  if (initPromise) return initPromise;
+
+  initPromise = (async () => {
+    const client = getClient();
+    await ensureSchema(client);
+
+    const existing = await loadFromTurso(client);
+    if (existing) {
+      const dirty = normalizeDatabase(existing);
+      snapshotCollectionHashes(existing);
+      if (dirty) {
+        await flushToTurso(client, existing, true);
+      }
+      memoryDb = existing;
+      return existing;
+    }
+
+    let initialDb: SpmDatabase | null = null;
+    if (isRemoteTursoConfigured() && fs.existsSync(LOCAL_LIBSQL_FILE)) {
+      const localClient = createClient({ url: `file:${LOCAL_LIBSQL_FILE}` });
+      try {
+        initialDb = await loadFromTurso(localClient);
+      } catch {
+        initialDb = null;
+      } finally {
+        localClient.close();
+      }
+    }
+
+    if (!initialDb && fs.existsSync(LEGACY_JSON_FILE)) {
+      try {
+        const raw = fs.readFileSync(LEGACY_JSON_FILE, 'utf-8');
+        initialDb = JSON.parse(raw) as SpmDatabase;
+      } catch {
+        initialDb = null;
+      }
+    }
+
+    if (!initialDb) {
+      initialDb = createSeedDatabase();
+    }
+
+    normalizeDatabase(initialDb);
+    await flushToTurso(client, initialDb, true);
+    memoryDb = initialDb;
+    return initialDb;
+  })();
+
+  try {
+    return await initPromise;
+  } finally {
+    initPromise = null;
+  }
+}
+
+export function getDb(): SpmDatabase {
+  if (!memoryDb) {
+    throw new Error('Database belum diinisialisasi. Panggil initDb() sebelum mengakses getDb().');
+  }
+  return memoryDb;
+}
+
+export function saveDb(db: SpmDatabase): Promise<void> {
+  memoryDb = db;
+  const runWrite = writeQueue.then(async () => {
+    const client = getClient();
+    await flushToTurso(client, db, false);
+  });
+  writeQueue = runWrite.catch(() => undefined);
+  return runWrite;
+}
+
+export async function pingDb(): Promise<{ ok: boolean; mode: 'turso' | 'local-libsql' }> {
+  const client = getClient();
+  await client.execute({ sql: 'SELECT 1 AS ok', args: [] });
+  return {
+    ok: true,
+    mode: isRemoteTursoConfigured() ? 'turso' : 'local-libsql',
+  };
+}
+
+export function stripPassword(user: UserAccount): PublicUser {
+  const { password: _pw, ...rest } = user;
+  return rest;
+}
+
+export function formatNow(): string {
+  const d = new Date();
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+}
+
+export function todayIso(): string {
+  const d = new Date();
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+export function appendAuditLog(
+  db: SpmDatabase,
+  actorName: string,
+  actorRole: string,
+  action: string,
+  target: string
+): void {
+  db.auditLogs.unshift({
+    id: `log-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+    timestamp: formatNow(),
+    actorName,
+    actorRole,
+    action,
+    target,
+  });
+  if (db.auditLogs.length > 200) {
+    db.auditLogs = db.auditLogs.slice(0, 200);
+  }
+}
+
+export function appendLoginLog(
+  db: SpmDatabase,
+  entry: Omit<LoginLog, 'id' | 'timestamp'>
+): void {
+  if (!Array.isArray(db.loginLogs)) {
+    db.loginLogs = [];
+  }
+  db.loginLogs.unshift({
+    id: `llog-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+    timestamp: formatNow(),
+    ...entry,
+  });
+  if (db.loginLogs.length > 500) {
+    db.loginLogs = db.loginLogs.slice(0, 500);
+  }
+}
