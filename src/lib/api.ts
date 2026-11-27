@@ -26,7 +26,37 @@ import {
 import { assetUrl } from './assetUrl';
 
 let inMemoryAuthToken: string | null = null;
-const API_BASE = ((import.meta.env.VITE_API_BASE_URL as string | undefined) || '').trim().replace(/\/+$/, '');
+const RAW_API_BASE = ((import.meta.env.VITE_API_BASE_URL as string | undefined) || '').trim();
+
+function normalizeOriginBase(raw: string): string {
+  if (!raw) return '';
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return parsed.origin;
+    }
+  } catch {
+    // fallback if non-standard URL string
+  }
+  return raw.replace(/\/api(\/.*)?$/i, '').replace(/\/+$/, '');
+}
+
+export function getApiBase(): string {
+  if (typeof window !== 'undefined') {
+    const host = window.location.hostname.toLowerCase();
+    if (
+      host === 'localhost' ||
+      host === '127.0.0.1' ||
+      host.endsWith('.run.app') ||
+      host.endsWith('.vercel.app')
+    ) {
+      return '';
+    }
+  }
+  return normalizeOriginBase(RAW_API_BASE);
+}
+
+const API_BASE = getApiBase();
 
 export function hasConfiguredApiBase(): boolean {
   return Boolean(API_BASE);
@@ -157,15 +187,40 @@ export interface AdminOverviewResponse {
 
 export const api = {
   getPublicOverview: async (): Promise<PublicOverviewResponse> => {
-    try {
-      return await request<PublicOverviewResponse>('/api/public/overview');
-    } catch {
-      const fallbackRes = await fetch(assetUrl('static-overview.json'));
-      if (!fallbackRes.ok) {
-        throw new Error('Gagal memuat data awal dari server.');
+    const isStaticGithubOnly =
+      !API_BASE &&
+      typeof window !== 'undefined' &&
+      window.location.hostname.endsWith('.github.io');
+
+    const maxAttempts = isStaticGithubOnly ? 1 : 3;
+    let lastError: unknown = null;
+
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+      try {
+        return await request<PublicOverviewResponse>('/api/public/overview');
+      } catch (err) {
+        lastError = err;
+        if (attempt < maxAttempts - 1) {
+          await new Promise((resolve) => setTimeout(resolve, 400 * (attempt + 1)));
+        }
       }
-      return (await fallbackRes.json()) as PublicOverviewResponse;
     }
+
+    try {
+      const fallbackRes = await fetch(assetUrl('static-overview.json'));
+      const ct = fallbackRes.headers.get('content-type') || '';
+      if (fallbackRes.ok && ct.includes('application/json')) {
+        return (await fallbackRes.json()) as PublicOverviewResponse;
+      }
+    } catch {
+      // ignore fallback fetch/parse errors
+    }
+
+    throw new Error(
+      lastError instanceof Error
+        ? lastError.message
+        : 'Gagal memuat data awal dari server.'
+    );
   },
 
   login: (identifier: string, password: string) =>

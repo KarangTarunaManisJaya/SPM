@@ -5,7 +5,9 @@ import { createClient, type Client, type InStatement } from '@libsql/client';
 import { MediaAsset, SpmDatabase, UserAccount, PublicUser, LoginLog } from '../src/types/spm.js';
 import { createSeedDatabase } from './seedData.js';
 
-const DATA_DIR = path.resolve(process.cwd(), 'data');
+const DATA_DIR = process.env.VERCEL
+  ? path.join('/tmp', 'spm-data')
+  : path.resolve(process.cwd(), 'data');
 const LEGACY_JSON_FILE = path.join(DATA_DIR, 'spm-database.json');
 const LOCAL_LIBSQL_FILE = path.join(DATA_DIR, 'spm-turso.db');
 
@@ -547,12 +549,15 @@ export function saveDb(db: SpmDatabase): Promise<void> {
   return runWrite;
 }
 
-export async function syncFromTursoIfNeeded(force = false): Promise<boolean> {
+export async function syncFromTursoIfNeeded(
+  forceRevisionCheck = false,
+  forceFullReload = false
+): Promise<boolean> {
   if (!memoryDb || pendingWriteCount > 0) return false;
   if (activeSyncPromise) return activeSyncPromise;
 
   const now = Date.now();
-  if (!force && now - lastRemoteSyncCheckAt < 1500) {
+  if (!forceRevisionCheck && !forceFullReload && now - lastRemoteSyncCheckAt < 1500) {
     return false;
   }
 
@@ -564,7 +569,7 @@ export async function syncFromTursoIfNeeded(force = false): Promise<boolean> {
 
       const syncState = await readSyncState(client);
       const revisionChanged = Boolean(syncState && syncState.revision > currentRevision);
-      const needsFullVerify = force || Date.now() - lastFullVerifyAt >= 12000;
+      const needsFullVerify = forceFullReload || Date.now() - lastFullVerifyAt >= 12000;
 
       if (!revisionChanged && !needsFullVerify) {
         return false;
