@@ -26,7 +26,11 @@ import {
 import { assetUrl } from './assetUrl';
 
 let inMemoryAuthToken: string | null = null;
-const API_BASE = ((import.meta.env.VITE_API_BASE_URL as string | undefined) || '').replace(/\/+$/, '');
+const API_BASE = ((import.meta.env.VITE_API_BASE_URL as string | undefined) || '').trim().replace(/\/+$/, '');
+
+export function hasConfiguredApiBase(): boolean {
+  return Boolean(API_BASE);
+}
 
 export function getStoredToken(): string | null {
   return inMemoryAuthToken;
@@ -51,12 +55,27 @@ async function request<T>(url: string, options: RequestInit = {}): Promise<T> {
     headers.Authorization = `Bearer ${token}`;
   }
 
-  const res = await fetch(resolveApiUrl(url), { ...options, headers });
+  let res: Response;
+  try {
+    res = await fetch(resolveApiUrl(url), { ...options, headers });
+  } catch {
+    throw new Error(
+      API_BASE
+        ? 'Tidak dapat terhubung ke server backend API. Pastikan layanan server backend aktif dan terhubung ke database Turso.'
+        : 'Gagal terhubung ke server backend API.'
+    );
+  }
+
   const contentType = res.headers.get('content-type') || '';
   if (!contentType.includes('application/json')) {
     if (!res.ok) {
+      if (!API_BASE && typeof window !== 'undefined' && window.location.hostname.endsWith('.github.io')) {
+        throw new Error(
+          'GitHub Pages hanya menjalankan file statis tanpa backend API/WebSocket. Hubungkan VITE_API_BASE_URL di GitHub Actions ke URL server backend Anda (yang memakai database Turso) agar login dan pembaruan real-time aktif.'
+        );
+      }
       throw new Error(
-        'Server backend API belum aktif pada hosting statis ini. Gunakan URL aplikasi server penuh untuk login dan menyimpan data.'
+        'Server backend API belum merespons JSON yang valid. Pastikan server backend aktif dan dapat diakses publik.'
       );
     }
     throw new Error('Respons server tidak valid.');

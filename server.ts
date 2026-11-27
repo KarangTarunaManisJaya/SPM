@@ -27,7 +27,7 @@ import { askSpmAssistant, ChatTurn } from './server/geminiAssistant.js';
 import { computeKtaCertificateCode, parseKtaQrPayload } from './src/lib/ktaCert.js';
 import { MediaAsset, NewsArticle, NewsAttachment, PublicPageKey, SpmDatabase, UserAccount } from './src/types/spm.js';
 
-const PORT = 3000;
+const PORT = Number(process.env.PORT) || 3000;
 const TOKEN_TTL_MS = 24 * 60 * 60 * 1000;
 const TOKEN_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
 
@@ -353,10 +353,15 @@ function escapeXml(value: string): string {
     const origin = req.headers.origin;
     if (origin) {
       const envAppUrl = process.env.APP_URL?.trim().replace(/\/+$/, '');
+      const extraOrigins = (process.env.ALLOWED_ORIGINS || '')
+        .split(',')
+        .map((s) => s.trim().replace(/\/+$/, ''))
+        .filter(Boolean);
       const allowedGithubIo = /^https:\/\/[a-z0-9-]+\.github\.io$/i.test(origin);
       const allowedLocal = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin);
       const allowedApp = Boolean(envAppUrl && origin === envAppUrl);
-      if (allowedGithubIo || allowedLocal || allowedApp) {
+      const allowedExtra = extraOrigins.includes(origin);
+      if (allowedGithubIo || allowedLocal || allowedApp || allowedExtra) {
         res.setHeader('Access-Control-Allow-Origin', origin);
         res.setHeader('Vary', 'Origin');
         res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,DELETE,OPTIONS');

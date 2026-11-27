@@ -7,11 +7,12 @@ export interface RealtimeDbEvent {
 
 export interface RealtimeSubscriptionOptions {
   enabled?: boolean;
+  syncOnHello?: boolean;
   scopes?: readonly string[];
   onUpdate: (changedScopes: string[]) => void;
 }
 
-const API_BASE = ((import.meta.env.VITE_API_BASE_URL as string | undefined) || '').replace(/\/+$/, '');
+const API_BASE = ((import.meta.env.VITE_API_BASE_URL as string | undefined) || '').trim().replace(/\/+$/, '');
 
 export function resolveRealtimeWsUrl(): string | null {
   if (typeof window === 'undefined') return null;
@@ -34,7 +35,7 @@ export function resolveRealtimeWsUrl(): string | null {
 }
 
 export function subscribeRealtimeUpdates(options: RealtimeSubscriptionOptions): () => void {
-  const { enabled = true, scopes, onUpdate } = options;
+  const { enabled = true, syncOnHello = false, scopes, onUpdate } = options;
   if (!enabled) return () => {};
 
   const wsUrl = resolveRealtimeWsUrl();
@@ -107,7 +108,10 @@ export function subscribeRealtimeUpdates(options: RealtimeSubscriptionOptions): 
         if (!msg || typeof msg.revision !== 'number') return;
 
         if (msg.type === 'db:hello') {
-          if (lastSeenRevision !== null && msg.revision > lastSeenRevision) {
+          if (
+            (syncOnHello && lastSeenRevision === null) ||
+            (lastSeenRevision !== null && msg.revision > lastSeenRevision)
+          ) {
             scheduleTrigger(['*']);
           }
           lastSeenRevision = msg.revision;

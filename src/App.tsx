@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Lock } from 'lucide-react';
-import { api, getStoredToken, PublicOverviewResponse, setStoredToken } from './lib/api';
+import { api, getStoredToken, hasConfiguredApiBase, PublicOverviewResponse, setStoredToken } from './lib/api';
 import { subscribeRealtimeUpdates } from './lib/realtime';
 import { NewsArticle, PublicUser, UnionEvent } from './types/spm';
 import { PublicHeader, PublicPage } from './components/public/PublicHeader';
@@ -147,11 +147,13 @@ export default function App() {
 
   const isStaticOverview = Boolean(overview?.staticMode);
   const hasOverview = Boolean(overview);
+  const hasApiBase = hasConfiguredApiBase();
 
   useEffect(() => {
-    if (!hasOverview || isStaticOverview) return;
+    if (!hasOverview || (isStaticOverview && !hasApiBase)) return;
     return subscribeRealtimeUpdates({
       enabled: true,
+      syncOnHello: isStaticOverview,
       scopes: PUBLIC_REALTIME_SCOPES,
       onUpdate: (changedScopes) => {
         loadPublicOverview().catch(() => {});
@@ -170,7 +172,7 @@ export default function App() {
         }
       },
     });
-  }, [hasOverview, isStaticOverview, loadPublicOverview]);
+  }, [hasApiBase, hasOverview, isStaticOverview, loadPublicOverview]);
 
   const handleNavigatePublic = (page: PublicPage) => {
     setPublicPage(page);
