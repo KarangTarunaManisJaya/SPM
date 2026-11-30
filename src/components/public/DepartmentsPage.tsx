@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Search, Users, UserCheck, AlertCircle, Briefcase } from 'lucide-react';
 import { Department } from '../../types/spm';
 
@@ -35,6 +35,17 @@ export const DepartmentsPage: React.FC<DepartmentsPageProps> = ({
   const categories = ['Semua', 'Operasional & Produksi', 'Kualitas & Riset', 'Teknik & Logistik', 'Korporat & Pendukung'];
 
   const activeDepartments = departments.filter((d) => d.active);
+
+  useEffect(() => {
+    if (
+      activeDepartments.length > 0 &&
+      !activeDepartments.some((d) => d.id === selectedDeptId)
+    ) {
+      setSelectedDeptId(
+        activeDepartments.find((d) => d.id === 'dept-3')?.id || activeDepartments[0].id
+      );
+    }
+  }, [activeDepartments, selectedDeptId]);
   const filtered = activeDepartments.filter((d) => {
     const matchCat = categoryFilter === 'Semua' || d.category === categoryFilter;
     const matchQuery =

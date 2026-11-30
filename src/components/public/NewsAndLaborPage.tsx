@@ -16,7 +16,7 @@ import {
   ExternalLink,
 } from 'lucide-react';
 import { NewsArticle, NewsCategory } from '../../types/spm';
-import { assetUrl } from '../../lib/assetUrl';
+import { assetUrl, safeHrefUrl } from '../../lib/assetUrl';
 
 interface NewsAndLaborPageProps {
   mode: 'berita' | 'ketenagakerjaan';
@@ -476,7 +476,7 @@ export const NewsAndLaborPage: React.FC<NewsAndLaborPageProps> = ({
                             </div>
                           </div>
                           <a
-                            href={att.url}
+                            href={safeHrefUrl(att.url)}
                             download={isExternal ? undefined : att.name}
                             target={isExternal ? '_blank' : undefined}
                             rel={isExternal ? 'noopener noreferrer' : undefined}

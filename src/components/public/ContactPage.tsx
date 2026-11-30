@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { MapPin, Mail, Phone, Clock, Send } from 'lucide-react';
 import { Department, SystemSettings } from '../../types/spm';
 import { api } from '../../lib/api';
@@ -11,20 +11,47 @@ interface ContactPageProps {
 export const ContactPage: React.FC<ContactPageProps> = ({ settings, departments }) => {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
-  const [department, setDepartment] = useState(departments[2]?.name || 'Production');
+  const [department, setDepartment] = useState(
+    departments.find((d) => d.active)?.name || 'Umum / Eksternal'
+  );
   const [subject, setSubject] = useState('');
   const [message, setMessage] = useState('');
   const [sending, setSending] = useState(false);
   const [sentNotice, setSentNotice] = useState('');
   const [error, setError] = useState('');
 
+  useEffect(() => {
+    const activeNames = departments.filter((d) => d.active).map((d) => d.name);
+    if (
+      department !== 'Umum / Eksternal' &&
+      activeNames.length > 0 &&
+      !activeNames.includes(department)
+    ) {
+      setDepartment(activeNames[0]);
+    }
+  }, [departments, department]);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
     setSentNotice('');
+    const cleanName = name.trim();
+    const cleanEmail = email.trim();
+    const cleanSubject = subject.trim();
+    const cleanMessage = message.trim();
+    if (!cleanName || !cleanEmail || !cleanSubject || !cleanMessage) {
+      setError('Nama, email, subjek, dan isi pesan wajib diisi.');
+      return;
+    }
     setSending(true);
     try {
-      await api.sendContact({ name, email, department, subject, message });
+      await api.sendContact({
+        name: cleanName,
+        email: cleanEmail,
+        department,
+        subject: cleanSubject,
+        message: cleanMessage,
+      });
       setSentNotice('Pesan Anda telah diteruskan ke Sekretariat SPM Farmasi. Pengurus piket akan merespons melalui email.');
       setName('');
       setEmail('');

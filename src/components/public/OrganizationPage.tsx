@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Mail, User } from 'lucide-react';
 import { OrgOfficer } from '../../types/spm';
 import { assetUrl } from '../../lib/assetUrl';
@@ -11,6 +11,12 @@ interface OrganizationPageProps {
 export const OrganizationPage: React.FC<OrganizationPageProps> = ({ officers, activePeriod }) => {
   const periods = Array.from(new Set(officers.map((o) => o.period)));
   const [selectedPeriod, setSelectedPeriod] = useState<string>(activePeriod || periods[0] || '2024–2027');
+
+  useEffect(() => {
+    if (periods.length > 0 && !periods.includes(selectedPeriod)) {
+      setSelectedPeriod(periods.includes(activePeriod) ? activePeriod : periods[0]);
+    }
+  }, [periods, activePeriod, selectedPeriod]);
 
   const periodOfficers = officers
     .filter((o) => o.period === selectedPeriod)

@@ -269,9 +269,64 @@ function normalizeDatabase(db: SpmDatabase): boolean {
     dirty = true;
   }
 
+  if (!Array.isArray(db.officers)) {
+    db.officers = [];
+    dirty = true;
+  }
+
+  if (!Array.isArray(db.departments)) {
+    db.departments = [];
+    dirty = true;
+  } else {
+    db.departments = db.departments.map((d) => {
+      const safeCount =
+        typeof d.baseMemberCount === 'number' && Number.isFinite(d.baseMemberCount) && d.baseMemberCount >= 0
+          ? Math.round(d.baseMemberCount)
+          : 0;
+      const safePrograms = Array.isArray(d.workPrograms) ? d.workPrograms : [];
+      if (safeCount !== d.baseMemberCount || !Array.isArray(d.workPrograms)) {
+        dirty = true;
+      }
+      return {
+        ...d,
+        baseMemberCount: safeCount,
+        workPrograms: safePrograms,
+      };
+    });
+  }
+
+  if (!Array.isArray(db.news)) {
+    db.news = [];
+    dirty = true;
+  }
+
   if (!Array.isArray(db.events)) {
     db.events = [];
     dirty = true;
+  } else {
+    db.events = db.events.map((evt) => {
+      const nextUserIds = Array.isArray(evt.registeredUserIds)
+        ? evt.registeredUserIds.filter((id): id is string => typeof id === 'string')
+        : [];
+      const nextGuests = Array.isArray(evt.registeredGuests) ? evt.registeredGuests : [];
+      const nextQuota =
+        typeof evt.quota === 'number' && Number.isFinite(evt.quota) && evt.quota > 0
+          ? Math.round(evt.quota)
+          : 100;
+      if (
+        !Array.isArray(evt.registeredUserIds) ||
+        !Array.isArray(evt.registeredGuests) ||
+        nextQuota !== evt.quota
+      ) {
+        dirty = true;
+      }
+      return {
+        ...evt,
+        quota: nextQuota,
+        registeredUserIds: nextUserIds,
+        registeredGuests: nextGuests,
+      };
+    });
   }
 
   if (!Array.isArray(db.aspirations)) {
@@ -281,6 +336,46 @@ function normalizeDatabase(db: SpmDatabase): boolean {
 
   if (!Array.isArray(db.complaints)) {
     db.complaints = [];
+    dirty = true;
+  }
+
+  if (!Array.isArray(db.consultations)) {
+    db.consultations = [];
+    dirty = true;
+  }
+
+  if (!Array.isArray(db.forumThreads)) {
+    db.forumThreads = [];
+    dirty = true;
+  }
+
+  if (!Array.isArray(db.documents)) {
+    db.documents = [];
+    dirty = true;
+  }
+
+  if (!Array.isArray(db.dues)) {
+    db.dues = [];
+    dirty = true;
+  }
+
+  if (!Array.isArray(db.financeEntries)) {
+    db.financeEntries = [];
+    dirty = true;
+  }
+
+  if (!Array.isArray(db.notifications)) {
+    db.notifications = [];
+    dirty = true;
+  }
+
+  if (!Array.isArray(db.contactMessages)) {
+    db.contactMessages = [];
+    dirty = true;
+  }
+
+  if (!Array.isArray(db.auditLogs)) {
+    db.auditLogs = [];
     dirty = true;
   }
 

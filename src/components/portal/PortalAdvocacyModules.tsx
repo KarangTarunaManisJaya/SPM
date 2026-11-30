@@ -45,16 +45,31 @@ export const PortalAdvocacyModules: React.FC<PortalAdvocacyModulesProps> = ({
     setError('');
   }, [activeTab, subMode]);
 
+  useEffect(() => {
+    const activeDepts = workspace.departments.filter((d) => d.active);
+    if (activeDepts.length > 0 && !activeDepts.some((d) => d.id === aspDept)) {
+      setAspDept(
+        activeDepts.find((d) => d.id === workspace.user.departmentId)?.id || activeDepts[0].id
+      );
+    }
+  }, [workspace.departments, workspace.user.departmentId, aspDept]);
+
   const handleSubmitAspiration = async (e: React.FormEvent) => {
     e.preventDefault();
+    const cleanTitle = aspTitle.trim();
+    const cleanContent = aspContent.trim();
+    if (!cleanTitle || !cleanContent) {
+      setError('Judul dan uraian aspirasi wajib diisi.');
+      return;
+    }
     setBusy(true);
     setNotice('');
     setError('');
     try {
       await api.submitAspiration({
         departmentId: aspDept,
-        title: aspTitle,
-        content: aspContent,
+        title: cleanTitle,
+        content: cleanContent,
         isAnonymous: aspAnon,
       });
       setAspTitle('');
@@ -70,6 +85,12 @@ export const PortalAdvocacyModules: React.FC<PortalAdvocacyModulesProps> = ({
 
   const handleSubmitComplaint = async (e: React.FormEvent) => {
     e.preventDefault();
+    const cleanSubject = cmpSubject.trim();
+    const cleanChronology = cmpChronology.trim();
+    if (!cleanSubject || !cleanChronology) {
+      setError('Subjek dan kronologi pengaduan wajib diisi.');
+      return;
+    }
     setBusy(true);
     setNotice('');
     setError('');
@@ -77,8 +98,8 @@ export const PortalAdvocacyModules: React.FC<PortalAdvocacyModulesProps> = ({
       const res = await api.submitComplaint({
         category: cmpCategory,
         urgency: cmpUrgency,
-        subject: cmpSubject,
-        chronology: cmpChronology,
+        subject: cleanSubject,
+        chronology: cleanChronology,
         departmentId: workspace.user.departmentId,
       });
       setCmpSubject('');
@@ -94,11 +115,17 @@ export const PortalAdvocacyModules: React.FC<PortalAdvocacyModulesProps> = ({
 
   const handleCreateConsultation = async (e: React.FormEvent) => {
     e.preventDefault();
+    const cleanTopic = conTopic.trim();
+    const cleanText = conText.trim();
+    if (!cleanTopic || !cleanText) {
+      setError('Topik dan pertanyaan konsultasi wajib diisi.');
+      return;
+    }
     setBusy(true);
     setNotice('');
     setError('');
     try {
-      await api.createConsultation({ topic: conTopic, text: conText });
+      await api.createConsultation({ topic: cleanTopic, text: cleanText });
       setConTopic('');
       setConText('');
       setNotice('Sesi konsultasi hukum & bantuan berhasil dibuka.');

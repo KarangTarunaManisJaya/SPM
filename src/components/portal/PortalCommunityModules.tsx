@@ -569,6 +569,8 @@ export const PortalCommunityModules: React.FC<PortalCommunityModulesProps> = ({
           {workspace.events.map((ev) => {
             const registered = ev.registeredUserIds.includes(workspace.user.id);
             const total = ev.registeredUserIds.length + ev.registeredGuests.length;
+            const isClosed = ev.status === 'selesai';
+            const isFull = total >= ev.quota;
             return (
               <div key={ev.id} className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-6">
                 <div>
@@ -599,11 +601,15 @@ export const PortalCommunityModules: React.FC<PortalCommunityModulesProps> = ({
                     ) : (
                       <button
                         type="button"
-                        disabled={busy || total >= ev.quota}
+                        disabled={busy || isFull || isClosed}
                         onClick={() => handleEventRegister(ev.id)}
                         className="rounded-lg bg-blue-900 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-950 disabled:bg-slate-300"
                       >
-                        {total >= ev.quota ? 'Kuota Penuh' : 'Daftar Sekarang'}
+                        {isClosed
+                          ? 'Kegiatan Selesai'
+                          : isFull
+                            ? 'Kuota Penuh'
+                            : 'Daftar Sekarang'}
                       </button>
                     )}
                   </div>

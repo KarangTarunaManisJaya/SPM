@@ -178,6 +178,7 @@ export const EventsPage: React.FC<EventsPageProps> = ({
             const count = evt.registeredUserIds.length + evt.registeredGuests.length;
             const isRegistered = currentUser ? evt.registeredUserIds.includes(currentUser.id) : false;
             const isFull = count >= evt.quota;
+            const isClosed = evt.status === 'selesai';
 
             return (
               <div
@@ -243,11 +244,17 @@ export const EventsPage: React.FC<EventsPageProps> = ({
                   ) : (
                     <button
                       type="button"
-                      disabled={isFull || submitting}
+                      disabled={isFull || isClosed || submitting}
                       onClick={() => (currentUser ? handleMemberRegister(evt) : onOpenAuth())}
                       className="rounded-lg bg-blue-900 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-blue-950 disabled:bg-slate-300"
                     >
-                      {isFull ? 'Kuota Penuh' : currentUser ? 'Daftar Peserta' : 'Login untuk Mendaftar'}
+                      {isClosed
+                        ? 'Kegiatan Selesai'
+                        : isFull
+                          ? 'Kuota Penuh'
+                          : currentUser
+                            ? 'Daftar Peserta'
+                            : 'Login untuk Mendaftar'}
                     </button>
                   )}
                 </div>
@@ -315,6 +322,7 @@ export const EventsPage: React.FC<EventsPageProps> = ({
                       const count = ev.registeredUserIds.length + ev.registeredGuests.length;
                       const isRegistered = currentUser ? ev.registeredUserIds.includes(currentUser.id) : false;
                       const isFull = count >= ev.quota;
+                      const isClosed = ev.status === 'selesai';
                       return (
                         <button
                           key={ev.id}
@@ -332,6 +340,13 @@ export const EventsPage: React.FC<EventsPageProps> = ({
                               });
                               return;
                             }
+                            if (isClosed) {
+                              setFeedback({
+                                type: 'err',
+                                text: `Pendaftaran untuk agenda "${ev.title}" sudah ditutup.`,
+                              });
+                              return;
+                            }
                             if (isFull) {
                               setFeedback({
                                 type: 'err',
@@ -344,11 +359,11 @@ export const EventsPage: React.FC<EventsPageProps> = ({
                           className={`block w-full truncate rounded px-1.5 py-1 text-left text-[11px] font-medium text-white ${
                             isRegistered
                               ? 'bg-emerald-700 hover:bg-emerald-800'
-                              : isFull
+                              : isFull || isClosed
                                 ? 'bg-slate-500 hover:bg-slate-600'
                                 : 'bg-blue-900 hover:bg-blue-950'
                           }`}
-                          title={`${ev.title} (${ev.time})${isRegistered ? ' · Terdaftar' : isFull ? ' · Penuh' : ''}`}
+                          title={`${ev.title} (${ev.time})${isRegistered ? ' · Terdaftar' : isClosed ? ' · Ditutup' : isFull ? ' · Penuh' : ''}`}
                         >
                           {isRegistered ? `✓ ${ev.title}` : ev.title}
                         </button>

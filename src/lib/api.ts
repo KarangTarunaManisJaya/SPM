@@ -366,6 +366,15 @@ export const api = {
   adminUpdateUser: (id: string, payload: Record<string, unknown>) =>
     request<{ user: PublicUser }>(`/api/admin/users/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),
 
+  adminDeleteUser: (id: string) =>
+    request<{ ok: boolean; deletedId: string }>(`/api/admin/users/${id}`, { method: 'DELETE' }),
+
+  adminBulkDeleteUsers: (userIds: string[]) =>
+    request<{ deletedCount: number; deletedIds: string[]; skippedSelf: boolean }>(
+      '/api/admin/users/bulk-delete',
+      { method: 'POST', body: JSON.stringify({ userIds }) }
+    ),
+
   adminBulkUpdateUsers: (payload: {
     userIds: string[];
     status?: 'aktif' | 'nonaktif' | 'pending';

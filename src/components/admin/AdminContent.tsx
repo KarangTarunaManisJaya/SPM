@@ -35,6 +35,7 @@ import {
   Calendar,
 } from 'lucide-react';
 import { AdminOverviewResponse, api } from '../../lib/api';
+import { safeHrefUrl } from '../../lib/assetUrl';
 import {
   EventCategory,
   MediaAsset,
@@ -252,6 +253,11 @@ export const AdminContent: React.FC<AdminContentProps> = ({ mode, data, onRefres
 
     const handleSubmitPoll = async (e: React.FormEvent) => {
       e.preventDefault();
+      const cleanTitle = pollTitle.trim();
+      if (!cleanTitle) {
+        setErrorMsg('Judul voting tidak boleh kosong.');
+        return;
+      }
       const cleanedOptions = pollOptionDrafts
         .map((o) => ({ id: o.id, label: o.label.trim() }))
         .filter((o) => o.label.length > 0);
@@ -259,6 +265,15 @@ export const AdminContent: React.FC<AdminContentProps> = ({ mode, data, onRefres
       if (cleanedOptions.length < 2) {
         setErrorMsg('Minimal harus terdapat 2 opsi pilihan voting yang terisi.');
         return;
+      }
+      const seenLabels = new Set<string>();
+      for (const opt of cleanedOptions) {
+        const key = opt.label.toLowerCase();
+        if (seenLabels.has(key)) {
+          setErrorMsg(`Opsi pilihan "${opt.label}" duplikat. Gunakan label yang berbeda untuk setiap opsi.`);
+          return;
+        }
+        seenLabels.add(key);
       }
 
       if (editingPollId) {
@@ -1844,7 +1859,7 @@ export const AdminContent: React.FC<AdminContentProps> = ({ mode, data, onRefres
                       </div>
                       <div className="flex items-center gap-1.5 shrink-0">
                         <a
-                          href={att.url}
+                          href={safeHrefUrl(att.url)}
                           download={att.name}
                           target="_blank"
                           rel="noreferrer"
@@ -2839,7 +2854,7 @@ export const AdminContent: React.FC<AdminContentProps> = ({ mode, data, onRefres
                             <Eye className="h-3.5 w-3.5" />
                           </button>
                           <a
-                            href={asset.url}
+                            href={safeHrefUrl(asset.url)}
                             download={isExternal ? undefined : asset.name}
                             target={isExternal ? '_blank' : undefined}
                             rel={isExternal ? 'noopener noreferrer' : undefined}
@@ -2974,7 +2989,7 @@ export const AdminContent: React.FC<AdminContentProps> = ({ mode, data, onRefres
                             <Eye className="h-3.5 w-3.5" />
                           </button>
                           <a
-                            href={asset.url}
+                            href={safeHrefUrl(asset.url)}
                             download={isExternal ? undefined : asset.name}
                             target={isExternal ? '_blank' : undefined}
                             rel={isExternal ? 'noopener noreferrer' : undefined}
@@ -3113,7 +3128,7 @@ export const AdminContent: React.FC<AdminContentProps> = ({ mode, data, onRefres
               <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 bg-slate-50 px-6 py-3.5 rounded-b-xl">
                 <div className="flex items-center gap-2">
                   <a
-                    href={previewMediaAsset.url}
+                    href={safeHrefUrl(previewMediaAsset.url)}
                     download={/^https?:\/\//i.test(previewMediaAsset.url) ? undefined : previewMediaAsset.name}
                     target={/^https?:\/\//i.test(previewMediaAsset.url) ? '_blank' : undefined}
                     rel={/^https?:\/\//i.test(previewMediaAsset.url) ? 'noopener noreferrer' : undefined}

@@ -1299,13 +1299,12 @@ export const AdminSidebarApp: React.FC<AdminSidebarAppProps> = ({
                         animate={{ opacity: 1, y: 0 }}
                         exit={{ opacity: 0, y: -6 }}
                         transition={{ duration: 0.2, ease: 'easeOut' }}
-                        className="h-full w-full"
+                        className="h-full w-full cursor-pointer"
                       >
                         <ResponsiveContainer width="100%" height="100%" minWidth={0}>
                           <ComposedChart
                             data={memberGrowthData}
                             margin={{ top: 10, right: 8, left: -8, bottom: 0 }}
-                            style={{ cursor: 'pointer' }}
                             onClick={(state) => {
                               const rawIdx = state?.activeTooltipIndex;
                               const idx =
@@ -1733,21 +1732,27 @@ export const AdminSidebarApp: React.FC<AdminSidebarAppProps> = ({
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                      {['Operasional & Produksi', 'Kualitas & Riset', 'Teknik & Logistik', 'Korporat & Pendukung'].map(
-                        (cat) => {
-                          const grp = data.departments.filter((d) => d.category === cat && d.active);
-                          const sum = grp.reduce((s, d) => s + d.baseMemberCount, 0);
-                          const pct = totalMembers > 0 ? ((sum / totalMembers) * 100).toFixed(1) : '0.0';
-                          return (
-                            <tr key={cat}>
-                              <td className="px-4 py-3 font-semibold text-slate-900">{cat}</td>
-                              <td className="px-4 py-3 text-right font-mono tabular-nums">{grp.length}</td>
-                              <td className="px-4 py-3 text-right font-mono font-semibold tabular-nums">{sum}</td>
-                              <td className="px-4 py-3 text-right font-mono text-blue-900 tabular-nums">{pct}%</td>
-                            </tr>
-                          );
-                        }
-                      )}
+                      {Array.from(
+                        new Set([
+                          'Operasional & Produksi',
+                          'Kualitas & Riset',
+                          'Teknik & Logistik',
+                          'Korporat & Pendukung',
+                          ...data.departments.map((d) => d.category).filter(Boolean),
+                        ])
+                      ).map((cat) => {
+                        const grp = data.departments.filter((d) => d.category === cat && d.active);
+                        const sum = grp.reduce((s, d) => s + d.baseMemberCount, 0);
+                        const pct = totalMembers > 0 ? ((sum / totalMembers) * 100).toFixed(1) : '0.0';
+                        return (
+                          <tr key={cat}>
+                            <td className="px-4 py-3 font-semibold text-slate-900">{cat}</td>
+                            <td className="px-4 py-3 text-right font-mono tabular-nums">{grp.length}</td>
+                            <td className="px-4 py-3 text-right font-mono font-semibold tabular-nums">{sum}</td>
+                            <td className="px-4 py-3 text-right font-mono text-blue-900 tabular-nums">{pct}%</td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
