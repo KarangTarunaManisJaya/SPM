@@ -22,7 +22,10 @@ import {
   MediaAsset,
   NewsArticle,
   NewsAttachment,
+  Poll,
+  PollCategory,
   PublicPageKey,
+  PublicUser,
   SpmDatabase,
   UserAccount,
 } from '../src/types/spm.js';
@@ -83,6 +86,68 @@ function isValidEmail(email: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
 }
 
+function isHiddenSuperAdmin(
+  user?: { id?: string; username?: string; memberId?: string; email?: string } | null
+): boolean {
+  if (!user) return false;
+  return (
+    user.id === 'usr-superadmin' ||
+    user.username?.toLowerCase() === 'administrator' ||
+    user.memberId?.toUpperCase() === 'SPM-ADM-0000' ||
+    user.email?.toLowerCase() === 'administrator@spmfarmasi.or.id'
+  );
+}
+
+const VALID_POLL_CATEGORIES: PollCategory[] = [
+  'Kebijakan & PKB',
+  'Kesejahteraan & K3',
+  'Pemilihan Pengurus',
+  'Musyawarah & Agenda',
+  'Umum',
+];
+
+function sanitizePollForPortal(poll: Poll, viewerId: string): Poll {
+  const { voteSelections, ...rest } = poll;
+  const votedIds = Array.isArray(poll.votedUserIds) ? poll.votedUserIds : [];
+  const isAnonymous = poll.anonymous !== false;
+  return {
+    ...rest,
+    category: poll.category || 'Umum',
+    targetDepartmentId: poll.targetDepartmentId || 'all',
+    quorumTarget: poll.quorumTarget ?? 0,
+    anonymous: isAnonymous,
+    allowChangeVote: Boolean(poll.allowChangeVote),
+    votedUserIds: votedIds.filter((id) => id === viewerId),
+    myOptionId: voteSelections ? voteSelections[viewerId] : undefined,
+  };
+}
+
+function sanitizePollForAdmin(poll: Poll): Poll {
+  const { voteSelections: _hiddenSelections, ...rest } = poll;
+  return {
+    ...rest,
+    category: poll.category || 'Umum',
+    targetDepartmentId: poll.targetDepartmentId || 'all',
+    quorumTarget: poll.quorumTarget ?? 0,
+    anonymous: poll.anonymous !== false,
+    allowChangeVote: Boolean(poll.allowChangeVote),
+    votedUserIds: Array.isArray(poll.votedUserIds) ? poll.votedUserIds : [],
+  };
+}
+
+function generateNextComplaintTicket(complaints: SpmDatabase['complaints']): string {
+  const year = new Date().getFullYear();
+  let maxSeq = 92;
+  for (const c of complaints) {
+    const match = /^ADV-\d{4}-(\d+)$/i.exec(c.ticketNumber || '');
+    if (match) {
+      const n = Number(match[1]);
+      if (Number.isFinite(n) && n > maxSeq) maxSeq = n;
+    }
+  }
+  return `ADV-${year}-${String(maxSeq + 1).padStart(3, '0')}`;
+}
+
 function sanitizeCsvCell(value: unknown): string {
   const str = String(value ?? '');
   const trimmedStart = str.replace(/^[\u0000-\u0020]+/, '');
@@ -102,6 +167,19 @@ function isSafeNewsAssetUrl(raw: unknown): raw is string {
     ) ||
     /^data:text\/(plain|csv);charset=utf-8,/i.test(trimmed)
   ) {
+    return true;
+  }
+  return false;
+}
+
+function isSafeBrandLogoUrl(raw: unknown): raw is string {
+  if (typeof raw !== 'string') return false;
+  const trimmed = raw.trim();
+  if (!trimmed) return true; // empty string resets to default logo
+  if (trimmed.length > 2_000_000) return false;
+  if (trimmed.startsWith('/')) return true;
+  if (/^https?:\/\//i.test(trimmed)) return true;
+  if (/^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(trimmed)) {
     return true;
   }
   return false;
@@ -140,6 +218,9 @@ function sanitizeNewsAttachments(rawList: unknown): NewsAttachment[] {
 
 function findMediaAssetUsages(db: SpmDatabase, url: string): string[] {
   const usages: string[] = [];
+  if (db.settings.logoUrl === url) {
+    usages.push('Pengaturan Sistem: Logo Organisasi Aktif');
+  }
   for (const n of db.news) {
     if (
       n.imageUrl === url ||
@@ -977,7 +1058,7 @@ export function createApiApp(): Express {
         myConsultations: isStaff
           ? db.consultations
           : db.consultations.filter((c) => c.userId === user.id),
-        polls: db.polls,
+        polls: db.polls.map((p) => sanitizePollForPortal(p, user.id)),
         forumThreads: db.forumThreads,
         events: db.events,
         documents: db.documents,
@@ -1110,7 +1191,7 @@ export function createApiApp(): Express {
       }
       const targetDeptId = departmentId || user.departmentId;
       const dept = db.departments.find((d) => d.id === targetDeptId);
-      const ticketNum = `ADV-2026-${String(93 + db.complaints.length).padStart(3, '0')}`;
+      const ticketNum = generateNextComplaintTicket(db.complaints);
 
       const item = {
         id: `cmp-${Date.now()}`,
@@ -1210,6 +1291,12 @@ export function createApiApp(): Express {
     asyncHandler(async (req: AuthedRequest, res) => {
       const db = getDb();
       const user = req.authUser!;
+      if (user.status !== 'aktif') {
+        res.status(403).json({
+          error: 'Hanya anggota dengan status keanggotaan aktif yang dapat memberikan suara.',
+        });
+        return;
+      }
       const poll = db.polls.find((p) => p.id === req.params.id);
       if (!poll) {
         res.status(404).json({ error: 'Polling tidak ditemukan.' });
@@ -1219,21 +1306,73 @@ export function createApiApp(): Express {
         res.status(400).json({ error: 'Periode voting ini telah ditutup.' });
         return;
       }
-      if (poll.votedUserIds.includes(user.id)) {
-        res.status(409).json({ error: 'Anda sudah memberikan suara pada polling ini.' });
+      if (poll.deadline && /^\d{4}-\d{2}-\d{2}$/.test(poll.deadline) && poll.deadline < todayIso()) {
+        res.status(400).json({ error: 'Batas waktu pengiriman suara untuk voting ini telah berakhir.' });
         return;
       }
-      const { optionId } = req.body as { optionId?: string };
+      if (
+        poll.targetDepartmentId &&
+        poll.targetDepartmentId !== 'all' &&
+        user.departmentId !== poll.targetDepartmentId
+      ) {
+        const targetDept = db.departments.find((d) => d.id === poll.targetDepartmentId);
+        res.status(403).json({
+          error: `Voting ini khusus untuk anggota departemen ${targetDept?.name || poll.targetDepartmentId}.`,
+        });
+        return;
+      }
+
+      const { optionId } = (req.body || {}) as { optionId?: string };
+      if (!optionId || typeof optionId !== 'string') {
+        res.status(400).json({ error: 'Pilih salah satu opsi terlebih dahulu.' });
+        return;
+      }
       const opt = poll.options.find((o) => o.id === optionId);
       if (!opt) {
         res.status(400).json({ error: 'Opsi pilihan tidak valid.' });
         return;
       }
-      opt.votes += 1;
-      poll.votedUserIds.push(user.id);
-      appendAuditLog(db, user.name, user.role, 'Memberikan Suara E-Voting', poll.title);
+
+      if (!Array.isArray(poll.votedUserIds)) {
+        poll.votedUserIds = [];
+      }
+      if (!poll.voteSelections || typeof poll.voteSelections !== 'object') {
+        poll.voteSelections = {};
+      }
+
+      const alreadyVoted = poll.votedUserIds.includes(user.id);
+      if (alreadyVoted) {
+        if (!poll.allowChangeVote) {
+          res.status(409).json({ error: 'Anda sudah memberikan suara pada polling ini.' });
+          return;
+        }
+        const prevOptId = poll.voteSelections[user.id];
+        if (!prevOptId) {
+          res.status(409).json({
+            error: 'Pilihan sebelumnya tidak tercatat untuk diubah pada sesi ini.',
+          });
+          return;
+        }
+        if (prevOptId === opt.id) {
+          res.json({ poll: sanitizePollForPortal(poll, user.id) });
+          return;
+        }
+        const prevOpt = poll.options.find((o) => o.id === prevOptId);
+        if (prevOpt && prevOpt.votes > 0) {
+          prevOpt.votes -= 1;
+        }
+        opt.votes += 1;
+        poll.voteSelections[user.id] = opt.id;
+        appendAuditLog(db, user.name, user.role, 'Mengubah Pilihan E-Voting', poll.title);
+      } else {
+        opt.votes += 1;
+        poll.votedUserIds.push(user.id);
+        poll.voteSelections[user.id] = opt.id;
+        appendAuditLog(db, user.name, user.role, 'Memberikan Suara E-Voting', poll.title);
+      }
+
       await saveDb(db);
-      res.json({ poll });
+      res.json({ poll: sanitizePollForPortal(poll, user.id) });
     })
   );
 
@@ -1352,9 +1491,13 @@ export function createApiApp(): Express {
       const db = getDb();
       const { memberId, certCode } = parseKtaQrPayload(qrPayload);
       const normalizedId = memberId.toLowerCase();
-      const targetUser = db.users.find(
+      const matchedUser = db.users.find(
         (u) => u.memberId.toLowerCase() === normalizedId || u.nik.toLowerCase() === normalizedId
       );
+      const targetUser =
+        matchedUser && isHiddenSuperAdmin(matchedUser) && !isHiddenSuperAdmin(req.authUser)
+          ? undefined
+          : matchedUser;
       const verifiedAt = formatNow();
 
       if (!targetUser) {
@@ -1450,14 +1593,33 @@ export function createApiApp(): Express {
           .json({ error: 'Akses ditolak. Fitur ini khusus Pengurus dan Administrator.' });
         return;
       }
+      const viewerIsOwnerAdmin = isHiddenSuperAdmin(staffUser);
+      const visibleUsers = db.users.filter((u) => !isHiddenSuperAdmin(u)).map(stripPassword);
+      const visibleAuditLogs = viewerIsOwnerAdmin
+        ? db.auditLogs
+        : db.auditLogs.filter(
+            (log) =>
+              log.actorName?.toLowerCase() !== 'administrator' &&
+              !String(log.target || '').includes('SPM-ADM-0000')
+          );
+      const visibleLoginLogs = viewerIsOwnerAdmin
+        ? db.loginLogs || []
+        : (db.loginLogs || []).filter(
+            (log) =>
+              log.userId !== 'usr-superadmin' &&
+              log.identifier?.toLowerCase() !== 'administrator' &&
+              log.memberId?.toUpperCase() !== 'SPM-ADM-0000' &&
+              log.name?.toLowerCase() !== 'administrator'
+          );
+
       res.json({
-        users: db.users.map(stripPassword),
+        users: visibleUsers,
         officers: db.officers,
         departments: db.departments,
         aspirations: db.aspirations,
         complaints: db.complaints,
         consultations: db.consultations,
-        polls: db.polls,
+        polls: db.polls.map((p) => sanitizePollForAdmin(p)),
         events: db.events,
         documents: db.documents,
         mediaAssets: db.mediaAssets || [],
@@ -1467,8 +1629,8 @@ export function createApiApp(): Express {
         dues: db.dues,
         contactMessages: db.contactMessages,
         settings: db.settings,
-        auditLogs: db.auditLogs,
-        loginLogs: db.loginLogs || [],
+        auditLogs: visibleAuditLogs,
+        loginLogs: visibleLoginLogs,
       });
     })
   );
@@ -1557,12 +1719,14 @@ export function createApiApp(): Express {
     asyncHandler(async (req: AuthedRequest, res) => {
       const db = getDb();
       const target = db.users.find((u) => u.id === req.params.id);
-      if (!target) {
+      if (!target || (isHiddenSuperAdmin(target) && !isHiddenSuperAdmin(req.authUser))) {
         res.status(404).json({ error: 'Anggota tidak ditemukan.' });
         return;
       }
       const { name, departmentId, positionTitle, shift, phone, status, role } =
         req.body as Partial<UserAccount>;
+      const prevDeptId = target.departmentId;
+      const prevStatus = target.status;
       if (name !== undefined && String(name).trim()) target.name = String(name).trim();
       if (departmentId !== undefined) {
         if (!db.departments.some((d) => d.id === departmentId)) {
@@ -1592,6 +1756,23 @@ export function createApiApp(): Express {
         }
         target.role = role;
       }
+
+      // Sync department baseMemberCount when status or department changes
+      const wasActive = prevStatus === 'aktif';
+      const isNowActive = target.status === 'aktif';
+      if (wasActive && !isNowActive) {
+        const oldDept = db.departments.find((d) => d.id === prevDeptId);
+        if (oldDept) oldDept.baseMemberCount = Math.max(0, oldDept.baseMemberCount - 1);
+      } else if (!wasActive && isNowActive) {
+        const newDept = db.departments.find((d) => d.id === target.departmentId);
+        if (newDept) newDept.baseMemberCount += 1;
+      } else if (wasActive && isNowActive && prevDeptId !== target.departmentId) {
+        const oldDept = db.departments.find((d) => d.id === prevDeptId);
+        const newDept = db.departments.find((d) => d.id === target.departmentId);
+        if (oldDept) oldDept.baseMemberCount = Math.max(0, oldDept.baseMemberCount - 1);
+        if (newDept) newDept.baseMemberCount += 1;
+      }
+
       appendAuditLog(
         db,
         req.authUser!.name,
@@ -1601,6 +1782,126 @@ export function createApiApp(): Express {
       );
       await saveDb(db);
       res.json({ user: stripPassword(target) });
+    })
+  );
+
+  app.post(
+    '/api/admin/users/bulk',
+    requireStaff,
+    asyncHandler(async (req: AuthedRequest, res) => {
+      const db = getDb();
+      const body = req.body as {
+        userIds?: unknown;
+        status?: UserAccount['status'];
+        departmentId?: string;
+      };
+
+      if (!Array.isArray(body.userIds) || body.userIds.length === 0) {
+        res.status(400).json({ error: 'Pilih minimal satu anggota untuk diproses.' });
+        return;
+      }
+
+      const uniqueIds = Array.from(
+        new Set(
+          body.userIds.filter((id): id is string => typeof id === 'string' && id.trim().length > 0)
+        )
+      ).slice(0, 500);
+
+      if (uniqueIds.length === 0) {
+        res.status(400).json({ error: 'Daftar ID anggota tidak valid.' });
+        return;
+      }
+
+      const hasStatusUpdate = body.status !== undefined;
+      const hasDeptUpdate = body.departmentId !== undefined;
+      if (!hasStatusUpdate && !hasDeptUpdate) {
+        res.status(400).json({ error: 'Tentukan status atau departemen yang ingin diterapkan.' });
+        return;
+      }
+
+      if (hasStatusUpdate) {
+        const validStatuses: UserAccount['status'][] = ['aktif', 'nonaktif', 'pending'];
+        if (!body.status || !validStatuses.includes(body.status)) {
+          res.status(400).json({ error: 'Status keanggotaan tidak valid.' });
+          return;
+        }
+      }
+
+      let targetDeptName = '';
+      if (hasDeptUpdate) {
+        const dept = db.departments.find((d) => d.id === body.departmentId);
+        if (!dept) {
+          res.status(400).json({ error: 'Departemen tujuan tidak valid.' });
+          return;
+        }
+        targetDeptName = dept.name;
+      }
+
+      const idSet = new Set(uniqueIds);
+      let updatedCount = 0;
+      let skippedSelf = false;
+      const updatedUsers: PublicUser[] = [];
+
+      for (const user of db.users) {
+        if (!idSet.has(user.id)) continue;
+        if (isHiddenSuperAdmin(user) && !isHiddenSuperAdmin(req.authUser)) continue;
+        if (hasStatusUpdate && body.status === 'nonaktif' && user.id === req.authUser!.id) {
+          skippedSelf = true;
+          continue;
+        }
+        const prevDeptId = user.departmentId;
+        const prevStatus = user.status;
+        if (hasStatusUpdate && body.status) {
+          user.status = body.status;
+        }
+        if (hasDeptUpdate && body.departmentId) {
+          user.departmentId = body.departmentId;
+        }
+        const wasActive = prevStatus === 'aktif';
+        const isNowActive = user.status === 'aktif';
+        if (wasActive && !isNowActive) {
+          const oldDept = db.departments.find((d) => d.id === prevDeptId);
+          if (oldDept) oldDept.baseMemberCount = Math.max(0, oldDept.baseMemberCount - 1);
+        } else if (!wasActive && isNowActive) {
+          const newDept = db.departments.find((d) => d.id === user.departmentId);
+          if (newDept) newDept.baseMemberCount += 1;
+        } else if (wasActive && isNowActive && prevDeptId !== user.departmentId) {
+          const oldDept = db.departments.find((d) => d.id === prevDeptId);
+          const newDept = db.departments.find((d) => d.id === user.departmentId);
+          if (oldDept) oldDept.baseMemberCount = Math.max(0, oldDept.baseMemberCount - 1);
+          if (newDept) newDept.baseMemberCount += 1;
+        }
+        updatedCount += 1;
+        updatedUsers.push(stripPassword(user));
+      }
+
+      if (updatedCount === 0) {
+        res.status(400).json({
+          error: skippedSelf
+            ? 'Anda tidak dapat menonaktifkan akun Anda sendiri dalam aksi massal.'
+            : 'Tidak ada anggota yang cocok untuk diperbarui.',
+        });
+        return;
+      }
+
+      const changes: string[] = [];
+      if (hasStatusUpdate && body.status) changes.push(`status=${body.status}`);
+      if (hasDeptUpdate) changes.push(`departemen=${targetDeptName}`);
+
+      appendAuditLog(
+        db,
+        req.authUser!.name,
+        req.authUser!.role,
+        'Pembaruan Massal Anggota',
+        `${updatedCount} anggota (${changes.join(', ')})`
+      );
+      await saveDb(db);
+
+      res.json({
+        updatedCount,
+        skippedSelf,
+        users: updatedUsers,
+      });
     })
   );
 
@@ -1796,29 +2097,67 @@ export function createApiApp(): Express {
     requireStaff,
     asyncHandler(async (req: AuthedRequest, res) => {
       const db = getDb();
-      const { title, description, deadline, options } = req.body as {
+      const {
+        title,
+        description,
+        deadline,
+        options,
+        category,
+        targetDepartmentId,
+        quorumTarget,
+        anonymous,
+        allowChangeVote,
+      } = (req.body || {}) as {
         title?: string;
         description?: string;
         deadline?: string;
         options?: string[];
+        category?: PollCategory;
+        targetDepartmentId?: string;
+        quorumTarget?: number;
+        anonymous?: boolean;
+        allowChangeVote?: boolean;
       };
       const cleanTitle = typeof title === 'string' ? title.trim() : '';
       const cleanOptions = Array.isArray(options)
-        ? options.map((lbl) => String(lbl).trim()).filter(Boolean)
+        ? Array.from(new Set(options.map((lbl) => String(lbl).trim()).filter(Boolean)))
         : [];
 
       if (!cleanTitle || cleanOptions.length < 2) {
         res
           .status(400)
-          .json({ error: 'Judul dan minimal 2 opsi pilihan voting yang valid wajib diisi.' });
+          .json({ error: 'Judul dan minimal 2 opsi pilihan voting yang unik wajib diisi.' });
         return;
       }
-      const poll = {
+
+      const safeDeptId =
+        targetDepartmentId &&
+        targetDepartmentId !== 'all' &&
+        db.departments.some((d) => d.id === targetDepartmentId)
+          ? targetDepartmentId
+          : 'all';
+      const safeCategory =
+        category && VALID_POLL_CATEGORIES.includes(category) ? category : 'Umum';
+      const parsedQuorum = Number(quorumTarget);
+      const safeQuorum =
+        Number.isFinite(parsedQuorum) && parsedQuorum >= 0 ? Math.min(50000, Math.round(parsedQuorum)) : 0;
+
+      const poll: Poll = {
         id: `poll-${Date.now()}`,
         title: cleanTitle,
         description: typeof description === 'string' ? description.trim() : '',
-        deadline: deadline || todayIso(),
+        category: safeCategory,
+        deadline:
+          typeof deadline === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(deadline)
+            ? deadline
+            : todayIso(),
         active: true,
+        targetDepartmentId: safeDeptId,
+        quorumTarget: safeQuorum,
+        anonymous: anonymous !== false,
+        allowChangeVote: Boolean(allowChangeVote),
+        createdAt: todayIso(),
+        createdBy: req.authUser!.name,
         options: cleanOptions.map((lbl, idx) => ({
           id: `opt-${Date.now()}-${idx}`,
           label: lbl,
@@ -1829,7 +2168,7 @@ export function createApiApp(): Express {
       db.polls.unshift(poll);
       appendAuditLog(db, req.authUser!.name, req.authUser!.role, 'Membuat Voting Baru', cleanTitle);
       await saveDb(db);
-      res.status(201).json({ poll });
+      res.status(201).json({ poll: sanitizePollForAdmin(poll) });
     })
   );
 
@@ -1843,16 +2182,152 @@ export function createApiApp(): Express {
         res.status(404).json({ error: 'Polling tidak ditemukan.' });
         return;
       }
-      if (req.body.active !== undefined) poll.active = Boolean(req.body.active);
+
+      const b = (req.body || {}) as {
+        active?: unknown;
+        title?: unknown;
+        description?: unknown;
+        deadline?: unknown;
+        category?: PollCategory;
+        targetDepartmentId?: unknown;
+        quorumTarget?: unknown;
+        anonymous?: unknown;
+        allowChangeVote?: unknown;
+        options?: Array<{ id?: string; label?: string }>;
+      };
+
+      if (b.title !== undefined) {
+        const cleanTitle = typeof b.title === 'string' ? b.title.trim() : '';
+        if (!cleanTitle) {
+          res.status(400).json({ error: 'Judul voting tidak boleh kosong.' });
+          return;
+        }
+        poll.title = cleanTitle;
+      }
+      if (b.description !== undefined) {
+        poll.description = typeof b.description === 'string' ? b.description.trim() : '';
+      }
+      if (b.deadline !== undefined && typeof b.deadline === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(b.deadline)) {
+        poll.deadline = b.deadline;
+      }
+      if (b.category !== undefined && VALID_POLL_CATEGORIES.includes(b.category)) {
+        poll.category = b.category;
+      }
+      if (b.targetDepartmentId !== undefined) {
+        const rawDept = String(b.targetDepartmentId);
+        poll.targetDepartmentId =
+          rawDept !== 'all' && db.departments.some((d) => d.id === rawDept) ? rawDept : 'all';
+      }
+      if (b.quorumTarget !== undefined) {
+        const q = Number(b.quorumTarget);
+        if (!Number.isFinite(q) || q < 0 || q > 50000) {
+          res.status(400).json({ error: 'Target kuorum suara harus antara 0 hingga 50.000.' });
+          return;
+        }
+        poll.quorumTarget = Math.round(q);
+      }
+      if (typeof b.anonymous === 'boolean') {
+        poll.anonymous = b.anonymous;
+      }
+      if (typeof b.allowChangeVote === 'boolean') {
+        poll.allowChangeVote = b.allowChangeVote;
+      }
+      if (Array.isArray(b.options)) {
+        const cleaned = b.options
+          .map((item, idx) => ({
+            id: typeof item?.id === 'string' && item.id.trim() ? item.id.trim() : `opt-${Date.now()}-${idx}`,
+            label: typeof item?.label === 'string' ? item.label.trim() : '',
+          }))
+          .filter((item) => item.label.length > 0);
+        if (cleaned.length < 2) {
+          res.status(400).json({ error: 'Minimal harus terdapat 2 opsi pilihan voting.' });
+          return;
+        }
+        const existingMap = new Map(poll.options.map((o) => [o.id, o]));
+        const hasAnyVotes = poll.options.some((o) => o.votes > 0);
+        if (hasAnyVotes) {
+          // Preserve existing vote counts on retained options; disallow deleting an option that already has votes
+          const retainedIds = new Set(cleaned.map((c) => c.id));
+          const deletedVotedOption = poll.options.find(
+            (o) => o.votes > 0 && !retainedIds.has(o.id)
+          );
+          if (deletedVotedOption) {
+            res.status(409).json({
+              error: `Opsi "${deletedVotedOption.label}" sudah memiliki ${deletedVotedOption.votes} suara dan tidak dapat dihapus. Anda masih dapat mengubah teks labelnya atau mereset suara terlebih dahulu.`,
+            });
+            return;
+          }
+        }
+        poll.options = cleaned.map((item) => ({
+          id: item.id,
+          label: item.label,
+          votes: existingMap.get(item.id)?.votes ?? 0,
+        }));
+      }
+
+      if (b.active !== undefined) {
+        poll.active = Boolean(b.active);
+      }
+
       appendAuditLog(
         db,
         req.authUser!.name,
         req.authUser!.role,
-        'Mengubah Status Voting',
+        b.title !== undefined || b.options !== undefined || b.deadline !== undefined
+          ? 'Memperbarui Detail Voting'
+          : 'Mengubah Status Voting',
         `${poll.title} (${poll.active ? 'Aktif' : 'Ditutup'})`
       );
       await saveDb(db);
-      res.json({ poll });
+      res.json({ poll: sanitizePollForAdmin(poll) });
+    })
+  );
+
+  app.post(
+    '/api/admin/polls/:id/reset',
+    requireStaff,
+    asyncHandler(async (req: AuthedRequest, res) => {
+      const db = getDb();
+      const poll = db.polls.find((p) => p.id === req.params.id);
+      if (!poll) {
+        res.status(404).json({ error: 'Polling tidak ditemukan.' });
+        return;
+      }
+      poll.options = poll.options.map((opt) => ({ ...opt, votes: 0 }));
+      poll.votedUserIds = [];
+      poll.voteSelections = {};
+      appendAuditLog(
+        db,
+        req.authUser!.name,
+        req.authUser!.role,
+        'Mereset Perolehan Suara Voting',
+        poll.title
+      );
+      await saveDb(db);
+      res.json({ poll: sanitizePollForAdmin(poll) });
+    })
+  );
+
+  app.delete(
+    '/api/admin/polls/:id',
+    requireStaff,
+    asyncHandler(async (req: AuthedRequest, res) => {
+      const db = getDb();
+      const idx = db.polls.findIndex((p) => p.id === req.params.id);
+      if (idx === -1) {
+        res.status(404).json({ error: 'Polling tidak ditemukan.' });
+        return;
+      }
+      const [removed] = db.polls.splice(idx, 1);
+      appendAuditLog(
+        db,
+        req.authUser!.name,
+        req.authUser!.role,
+        'Menghapus Voting',
+        removed.title
+      );
+      await saveDb(db);
+      res.json({ ok: true });
     })
   );
 
@@ -2143,8 +2618,19 @@ export function createApiApp(): Express {
     asyncHandler(async (req: AuthedRequest, res) => {
       const db = getDb();
       const ann = db.announcements.find((a) => a.id === req.params.id);
-      if (ann && req.body.active !== undefined) {
+      if (!ann) {
+        res.status(404).json({ error: 'Pengumuman tidak ditemukan.' });
+        return;
+      }
+      if (req.body.active !== undefined) {
         ann.active = Boolean(req.body.active);
+        appendAuditLog(
+          db,
+          req.authUser!.name,
+          req.authUser!.role,
+          'Mengubah Status Pengumuman',
+          `${ann.title} (${ann.active ? 'Aktif' : 'Nonaktif'})`
+        );
         await saveDb(db);
       }
       res.json({ announcement: ann });
@@ -2471,6 +2957,16 @@ export function createApiApp(): Express {
       }
       if (typeof body.chairmanName === 'string' && body.chairmanName.trim()) {
         nextSettings.chairmanName = body.chairmanName.trim();
+      }
+      if (body.logoUrl !== undefined) {
+        if (!isSafeBrandLogoUrl(body.logoUrl)) {
+          res.status(400).json({
+            error:
+              'Format logo tidak valid. Gunakan file PNG/JPG/WebP/GIF (maks. 1,5 MB) atau URL http(s) yang sah.',
+          });
+          return;
+        }
+        nextSettings.logoUrl = body.logoUrl.trim() || '/assets/aistudio/srm_b437dc58.jpg';
       }
 
       if (Array.isArray(body.guestAllowedPages)) {

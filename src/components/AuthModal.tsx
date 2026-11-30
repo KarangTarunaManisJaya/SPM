@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { X, Lock, UserPlus, ArrowRight, Eye, EyeOff } from 'lucide-react';
 import { Department, PublicUser } from '../types/spm';
 import { api, setStoredToken } from '../lib/api';
@@ -25,7 +25,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [nik, setNik] = useState('');
   const [email, setEmail] = useState('');
   const [departmentId, setDepartmentId] = useState(
-    departments.find((d) => d.active)?.id || departments[0]?.id || 'dept-3'
+    departments.find((d) => d.active)?.id || departments[0]?.id || ''
   );
   const [positionTitle, setPositionTitle] = useState('');
   const [shift, setShift] = useState<'Shift 1 (Pagi)' | 'Shift 2 (Siang)' | 'Shift 3 (Malam)' | 'Non-Shift (Office)'>('Shift 1 (Pagi)');
@@ -33,6 +33,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+
+  useEffect(() => {
+    const activeDepts = departments.filter((d) => d.active);
+    const pool = activeDepts.length > 0 ? activeDepts : departments;
+    if (pool.length > 0 && (!departmentId || !pool.some((d) => d.id === departmentId))) {
+      setDepartmentId(pool[0].id);
+    }
+  }, [departments, departmentId]);
 
   if (!open) return null;
 
@@ -132,7 +140,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   required
                   value={identifier}
                   onChange={(e) => setIdentifier(e.target.value)}
-                  placeholder="contoh: Administrator atau anggota@spmfarmasi.or.id"
+                  placeholder="contoh: anggota@spmfarmasi.or.id atau SPM-FRM-0248"
                   className="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-900 focus:outline-hidden"
                 />
               </div>

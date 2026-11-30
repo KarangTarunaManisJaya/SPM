@@ -1,5 +1,20 @@
 import React, { useEffect, useState } from 'react';
-import { CheckCircle2, FileText, Calendar, MapPin, Send, Bell, X, Download, ExternalLink } from 'lucide-react';
+import {
+  CheckCircle2,
+  FileText,
+  Calendar,
+  MapPin,
+  Send,
+  Bell,
+  X,
+  Download,
+  ExternalLink,
+  Clock,
+  Lock,
+  ShieldCheck,
+  RefreshCw,
+  Building2,
+} from 'lucide-react';
 import { api, PortalWorkspaceResponse } from '../../lib/api';
 import { UnionDocument } from '../../types/spm';
 import { buildGoogleCalendarUrl, downloadIcsFile } from '../../lib/calendarExport';
@@ -16,6 +31,7 @@ export const PortalCommunityModules: React.FC<PortalCommunityModulesProps> = ({
   onRefresh,
 }) => {
   const [selectedChoices, setSelectedChoices] = useState<Record<string, string>>({});
+  const [changingPollId, setChangingPollId] = useState<string | null>(null);
   const [forumTopic, setForumTopic] = useState('PKB & Regulasi');
   const [forumTitle, setForumTitle] = useState('');
   const [forumContent, setForumContent] = useState('');
@@ -38,6 +54,7 @@ export const PortalCommunityModules: React.FC<PortalCommunityModulesProps> = ({
     setError('');
     try {
       await api.votePoll(pollId, optionId);
+      setChangingPollId(null);
       setNotice('Suara Anda telah terekam secara demokratis dan rahasia.');
       await onRefresh();
     } catch (err) {
@@ -107,6 +124,8 @@ export const PortalCommunityModules: React.FC<PortalCommunityModulesProps> = ({
   };
 
   if (activeTab === 'voting') {
+    const todayIso = new Date().toISOString().slice(0, 10);
+
     return (
       <div className="space-y-6">
         <div>
@@ -127,81 +146,246 @@ export const PortalCommunityModules: React.FC<PortalCommunityModulesProps> = ({
           </div>
         )}
 
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-          {workspace.polls.map((poll) => {
-            const hasVoted = poll.votedUserIds.includes(workspace.user.id);
-            const totalVotes = poll.options.reduce((s, o) => s + o.votes, 0);
+        {workspace.polls.length === 0 ? (
+          <div className="rounded-xl border border-dashed border-slate-300 bg-white p-8 text-center text-sm text-slate-500">
+            Belum ada agenda voting yang diterbitkan saat ini.
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+            {workspace.polls.map((poll) => {
+              const hasVoted = poll.votedUserIds.includes(workspace.user.id);
+              const totalVotes = poll.options.reduce((s, o) => s + o.votes, 0);
+              const isExpired = Boolean(poll.deadline && poll.deadline < todayIso);
+              const isDeptAllowed =
+                !poll.targetDepartmentId ||
+                poll.targetDepartmentId === 'all' ||
+                poll.targetDepartmentId === workspace.user.departmentId;
+              const isActiveMember = workspace.user.status === 'aktif';
+              const targetDeptName =
+                !poll.targetDepartmentId || poll.targetDepartmentId === 'all'
+                  ? 'Semua Anggota'
+                  : workspace.departments.find((d) => d.id === poll.targetDepartmentId)?.name ||
+                    poll.targetDepartmentId;
 
-            return (
-              <div key={poll.id} className="rounded-xl border border-slate-200 bg-white p-6">
-                <div className="flex items-center justify-between text-xs text-slate-500">
-                  <span className={`font-semibold ${poll.active ? 'text-emerald-700' : 'text-slate-500'}`}>
-                    {poll.active ? 'Sedang Berlangsung' : 'Ditutup'}
-                  </span>
-                  <span className="font-mono tabular-nums">Batas: {poll.deadline} · {totalVotes} Suara</span>
-                </div>
-                <h2 className="mt-2 text-lg font-bold text-slate-900">{poll.title}</h2>
-                <p className="mt-1 text-sm text-slate-600">{poll.description}</p>
+              const canVoteNow = poll.active && !isExpired && isDeptAllowed && isActiveMember;
+              const isChanging = changingPollId === poll.id && canVoteNow && Boolean(poll.allowChangeVote);
+              const showBallotChoices = (!hasVoted && canVoteNow) || isChanging;
+              const activeChoiceId = selectedChoices[poll.id] || poll.myOptionId || '';
+              const quorumTarget = poll.quorumTarget || 0;
+              const quorumPct =
+                quorumTarget > 0 ? Math.min(100, Math.round((totalVotes / quorumTarget) * 100)) : 0;
 
-                <div className="mt-5 space-y-3">
-                  {poll.options.map((opt) => {
-                    const pct = totalVotes > 0 ? Math.round((opt.votes / totalVotes) * 100) : 0;
-                    const chosen = selectedChoices[poll.id] === opt.id;
+              return (
+                <div key={poll.id} className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-6">
+                  <div>
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span
+                          className={`inline-flex items-center gap-1 rounded px-2 py-0.5 font-semibold ${
+                            !poll.active
+                              ? 'bg-slate-100 text-slate-600'
+                              : isExpired
+                                ? 'bg-amber-100 text-amber-800'
+                                : 'bg-emerald-100 text-emerald-800'
+                          }`}
+                        >
+                          {!poll.active ? (
+                            <>
+                              <Lock className="h-3 w-3" />
+                              Ditutup
+                            </>
+                          ) : isExpired ? (
+                            <>
+                              <Clock className="h-3 w-3" />
+                              Kedaluwarsa
+                            </>
+                          ) : (
+                            'Sedang Berlangsung'
+                          )}
+                        </span>
+                        <span className="rounded bg-blue-50 px-2 py-0.5 font-medium text-blue-900">
+                          {poll.category || 'Umum'}
+                        </span>
+                        <span className="inline-flex items-center gap-1 rounded bg-slate-100 px-2 py-0.5 text-slate-600">
+                          <Building2 className="h-3 w-3 text-slate-400" />
+                          {targetDeptName}
+                        </span>
+                      </div>
+                      <span className="font-mono tabular-nums">
+                        Batas: {poll.deadline} · {totalVotes} Suara
+                      </span>
+                    </div>
 
-                    if (hasVoted || !poll.active) {
-                      return (
-                        <div key={opt.id} className="space-y-1">
-                          <div className="flex items-center justify-between text-xs">
-                            <span className="font-medium text-slate-800">{opt.label}</span>
-                            <span className="font-mono font-semibold text-slate-900 tabular-nums">
-                              {pct}% ({opt.votes})
-                            </span>
-                          </div>
-                          <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100">
-                            <div className="h-full bg-blue-900" style={{ width: `${pct}%` }} />
-                          </div>
+                    <h2 className="mt-3 text-lg font-bold text-slate-900">{poll.title}</h2>
+                    {poll.description && (
+                      <p className="mt-1 text-sm text-slate-600">{poll.description}</p>
+                    )}
+
+                    <div className="mt-3 flex flex-wrap items-center gap-3 text-[11px] text-slate-500">
+                      <span className="inline-flex items-center gap-1">
+                        <ShieldCheck className="h-3.5 w-3.5 text-slate-400" />
+                        {poll.anonymous !== false ? 'Suara Anonim & Rahasia' : 'Partisipasi Terbuka'}
+                      </span>
+                      {poll.allowChangeVote && (
+                        <span className="inline-flex items-center gap-1 text-teal-700">
+                          <RefreshCw className="h-3 w-3" />
+                          Pilihan dapat diubah sebelum batas waktu
+                        </span>
+                      )}
+                    </div>
+
+                    {quorumTarget > 0 && (
+                      <div className="mt-4 rounded-lg border border-slate-100 bg-slate-50 px-3 py-2 space-y-1">
+                        <div className="flex items-center justify-between text-[11px]">
+                          <span className="text-slate-500">Target Kuorum</span>
+                          <span className="font-mono font-semibold text-slate-700 tabular-nums">
+                            {totalVotes} / {quorumTarget} suara ({quorumPct}%)
+                          </span>
                         </div>
-                      );
-                    }
+                        <svg viewBox="0 0 1000 8" className="h-2 w-full overflow-hidden rounded-full" preserveAspectRatio="none">
+                          <rect x="0" y="0" width="1000" height="8" rx="4" className="fill-slate-200" />
+                          {quorumPct > 0 && (
+                            <rect
+                              x="0"
+                              y="0"
+                              width={Math.max(8, quorumPct * 10)}
+                              height="8"
+                              rx="4"
+                              className={totalVotes >= quorumTarget ? 'fill-emerald-600' : 'fill-blue-900'}
+                            />
+                          )}
+                        </svg>
+                      </div>
+                    )}
 
-                    return (
+                    <div className="mt-5 space-y-3">
+                      {poll.options.map((opt) => {
+                        const pct = totalVotes > 0 ? Math.round((opt.votes / totalVotes) * 100) : 0;
+                        const chosen = activeChoiceId === opt.id;
+                        const isMySavedVote = poll.myOptionId === opt.id;
+
+                        if (!showBallotChoices) {
+                          return (
+                            <div key={opt.id} className="space-y-1">
+                              <div className="flex items-center justify-between gap-2 text-xs">
+                                <span className="font-medium text-slate-800">
+                                  {opt.label}
+                                  {isMySavedVote && (
+                                    <span className="ml-2 rounded bg-blue-50 px-1.5 py-0.5 text-[10px] font-semibold text-blue-900">
+                                      Pilihan Anda
+                                    </span>
+                                  )}
+                                </span>
+                                <span className="shrink-0 font-mono font-semibold text-slate-900 tabular-nums">
+                                  {pct}% ({opt.votes})
+                                </span>
+                              </div>
+                              <svg viewBox="0 0 1000 8" className="h-2 w-full overflow-hidden rounded-full" preserveAspectRatio="none">
+                                <rect x="0" y="0" width="1000" height="8" rx="4" className="fill-slate-100" />
+                                {pct > 0 && (
+                                  <rect
+                                    x="0"
+                                    y="0"
+                                    width={Math.max(8, pct * 10)}
+                                    height="8"
+                                    rx="4"
+                                    className={isMySavedVote ? 'fill-emerald-600' : 'fill-blue-900'}
+                                  />
+                                )}
+                              </svg>
+                            </div>
+                          );
+                        }
+
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => setSelectedChoices({ ...selectedChoices, [poll.id]: opt.id })}
+                            className={`block w-full rounded-lg border px-4 py-3 text-left text-sm transition-colors ${
+                              chosen
+                                ? 'border-blue-900 bg-blue-50 font-semibold text-blue-900'
+                                : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="mt-5 border-t border-slate-100 pt-4">
+                    {!isActiveMember ? (
+                      <p className="text-xs font-medium text-amber-700">
+                        Hanya anggota berstatus Aktif yang dapat memberikan suara pada voting ini.
+                      </p>
+                    ) : !isDeptAllowed ? (
+                      <p className="text-xs font-medium text-slate-600">
+                        Voting ini khusus untuk anggota departemen <span className="font-semibold">{targetDeptName}</span>.
+                      </p>
+                    ) : isChanging ? (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={!selectedChoices[poll.id] || busy}
+                          onClick={() => handleVote(poll.id)}
+                          className="rounded-lg bg-blue-900 px-5 py-2 text-xs font-semibold text-white hover:bg-blue-950 disabled:bg-slate-300"
+                        >
+                          Simpan Perubahan Pilihan
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setChangingPollId(null)}
+                          className="rounded-lg border border-slate-300 px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                        >
+                          Batal
+                        </button>
+                      </div>
+                    ) : hasVoted ? (
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700">
+                          <CheckCircle2 className="h-4 w-4" />
+                          Anda sudah memberikan suara pada voting ini
+                        </span>
+                        {canVoteNow && poll.allowChangeVote && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (poll.myOptionId && !selectedChoices[poll.id]) {
+                                setSelectedChoices({ ...selectedChoices, [poll.id]: poll.myOptionId });
+                              }
+                              setChangingPollId(poll.id);
+                            }}
+                            className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2.5 py-1 text-xs font-semibold text-blue-900 hover:bg-slate-50"
+                          >
+                            <RefreshCw className="h-3 w-3" />
+                            Ubah Pilihan
+                          </button>
+                        )}
+                      </div>
+                    ) : canVoteNow ? (
                       <button
-                        key={opt.id}
                         type="button"
-                        onClick={() => setSelectedChoices({ ...selectedChoices, [poll.id]: opt.id })}
-                        className={`block w-full rounded-lg border px-4 py-3 text-left text-sm transition-colors ${
-                          chosen
-                            ? 'border-blue-900 bg-blue-50 font-semibold text-blue-900'
-                            : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-                        }`}
+                        disabled={!selectedChoices[poll.id] || busy}
+                        onClick={() => handleVote(poll.id)}
+                        className="rounded-lg bg-blue-900 px-5 py-2 text-xs font-semibold text-white hover:bg-blue-950 disabled:bg-slate-300"
                       >
-                        {opt.label}
+                        Kirim Suara Saya
                       </button>
-                    );
-                  })}
+                    ) : (
+                      <p className="text-xs text-slate-500">
+                        {isExpired
+                          ? `Batas waktu pemungutan suara berakhir pada ${poll.deadline}.`
+                          : 'Pemungutan suara saat ini sedang ditutup oleh pengurus.'}
+                      </p>
+                    )}
+                  </div>
                 </div>
-
-                <div className="mt-5 border-t border-slate-100 pt-4">
-                  {hasVoted ? (
-                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700">
-                      <CheckCircle2 className="h-4 w-4" />
-                      Anda sudah memberikan suara pada voting ini
-                    </span>
-                  ) : poll.active ? (
-                    <button
-                      type="button"
-                      disabled={!selectedChoices[poll.id] || busy}
-                      onClick={() => handleVote(poll.id)}
-                      className="rounded-lg bg-blue-900 px-5 py-2 text-xs font-semibold text-white hover:bg-blue-950 disabled:bg-slate-300"
-                    >
-                      Kirim Suara Saya
-                    </button>
-                  ) : null}
-                </div>
-              </div>
-            );
-          })}
-        </div>
+              );
+            })}
+          </div>
+        )}
       </div>
     );
   }

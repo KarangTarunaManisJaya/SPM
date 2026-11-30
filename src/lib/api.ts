@@ -17,6 +17,7 @@ import {
   NotificationItem,
   OrgOfficer,
   Poll,
+  PollCategory,
   PublicUser,
   SystemSettings,
   UnionDocument,
@@ -365,6 +366,16 @@ export const api = {
   adminUpdateUser: (id: string, payload: Record<string, unknown>) =>
     request<{ user: PublicUser }>(`/api/admin/users/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),
 
+  adminBulkUpdateUsers: (payload: {
+    userIds: string[];
+    status?: 'aktif' | 'nonaktif' | 'pending';
+    departmentId?: string;
+  }) =>
+    request<{ updatedCount: number; skippedSelf: boolean; users: PublicUser[] }>(
+      '/api/admin/users/bulk',
+      { method: 'POST', body: JSON.stringify(payload) }
+    ),
+
   adminCreateOfficer: (payload: Record<string, unknown>) =>
     request<{ officer: OrgOfficer }>('/api/admin/officers', { method: 'POST', body: JSON.stringify(payload) }),
 
@@ -383,11 +394,42 @@ export const api = {
   adminUpdateComplaint: (id: string, payload: { status: string; assignedOfficer?: string; resolutionNotes?: string }) =>
     request<{ complaint: Complaint }>(`/api/admin/complaints/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),
 
-  adminCreatePoll: (payload: { title: string; description: string; deadline: string; options: string[] }) =>
-    request<{ poll: Poll }>('/api/admin/polls', { method: 'POST', body: JSON.stringify(payload) }),
+  adminCreatePoll: (payload: {
+    title: string;
+    description: string;
+    deadline: string;
+    options: string[];
+    category?: PollCategory;
+    targetDepartmentId?: string;
+    quorumTarget?: number;
+    anonymous?: boolean;
+    allowChangeVote?: boolean;
+  }) => request<{ poll: Poll }>('/api/admin/polls', { method: 'POST', body: JSON.stringify(payload) }),
+
+  adminUpdatePoll: (
+    id: string,
+    payload: {
+      active?: boolean;
+      title?: string;
+      description?: string;
+      deadline?: string;
+      category?: PollCategory;
+      targetDepartmentId?: string;
+      quorumTarget?: number;
+      anonymous?: boolean;
+      allowChangeVote?: boolean;
+      options?: Array<{ id?: string; label: string }>;
+    }
+  ) => request<{ poll: Poll }>(`/api/admin/polls/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),
 
   adminTogglePoll: (id: string, active: boolean) =>
     request<{ poll: Poll }>(`/api/admin/polls/${id}`, { method: 'PUT', body: JSON.stringify({ active }) }),
+
+  adminResetPollVotes: (id: string) =>
+    request<{ poll: Poll }>(`/api/admin/polls/${id}/reset`, { method: 'POST' }),
+
+  adminDeletePoll: (id: string) =>
+    request<{ ok: boolean }>(`/api/admin/polls/${id}`, { method: 'DELETE' }),
 
   adminCreateEvent: (payload: {
     title: string;

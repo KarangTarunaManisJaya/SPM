@@ -22,9 +22,42 @@ import {
   List,
   AlertTriangle,
   ExternalLink,
+  Vote,
+  Users,
+  CheckCircle2,
+  Clock,
+  Lock,
+  Unlock,
+  RotateCcw,
+  Plus,
+  ShieldCheck,
+  RefreshCw,
+  Calendar,
 } from 'lucide-react';
 import { AdminOverviewResponse, api } from '../../lib/api';
-import { EventCategory, MediaAsset, NewsArticle, NewsAttachment, NewsCategory } from '../../types/spm';
+import {
+  EventCategory,
+  MediaAsset,
+  NewsArticle,
+  NewsAttachment,
+  NewsCategory,
+  Poll,
+  PollCategory,
+} from '../../types/spm';
+
+const POLL_CATEGORIES: PollCategory[] = [
+  'Kebijakan & PKB',
+  'Kesejahteraan & K3',
+  'Pemilihan Pengurus',
+  'Musyawarah & Agenda',
+  'Umum',
+];
+
+function sanitizeCsvCell(value: string | number): string {
+  const raw = String(value ?? '');
+  const safe = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+  return `"${safe.replace(/"/g, '""')}"`;
+}
 
 type AdminContentMode = 'voting' | 'kegiatan' | 'dokumen' | 'berita' | 'media' | 'pengumuman';
 
@@ -36,11 +69,27 @@ interface AdminContentProps {
 }
 
 export const AdminContent: React.FC<AdminContentProps> = ({ mode, data, onRefresh, onSwitchMode }) => {
-  // Voting
+  // Voting (detailed management)
+  const [editingPollId, setEditingPollId] = useState<string | null>(null);
   const [pollTitle, setPollTitle] = useState('');
   const [pollDesc, setPollDesc] = useState('');
-  const [pollDeadline, setPollDeadline] = useState('2026-12-15');
-  const [pollOptionsText, setPollOptionsText] = useState('Opsi A\nOpsi B');
+  const [pollCategory, setPollCategory] = useState<PollCategory>('Kebijakan & PKB');
+  const [pollDeadline, setPollDeadline] = useState(() =>
+    new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10)
+  );
+  const [pollDeptId, setPollDeptId] = useState('all');
+  const [pollQuorum, setPollQuorum] = useState(50);
+  const [pollAnonymous, setPollAnonymous] = useState(true);
+  const [pollAllowChange, setPollAllowChange] = useState(false);
+  const [pollOptionDrafts, setPollOptionDrafts] = useState<
+    Array<{ id?: string; label: string; votes?: number }>
+  >([{ label: '' }, { label: '' }]);
+  const [pollSearch, setPollSearch] = useState('');
+  const [pollStatusFilter, setPollStatusFilter] = useState<'all' | 'active' | 'closed' | 'expired'>('all');
+  const [pollCatFilter, setPollCatFilter] = useState<'Semua' | PollCategory>('Semua');
+  const [expandedVoterPollId, setExpandedVoterPollId] = useState<string | null>(null);
+  const [confirmResetPollId, setConfirmResetPollId] = useState<string | null>(null);
+  const [confirmDeletePollId, setConfirmDeletePollId] = useState<string | null>(null);
 
   // Event
   const [evTitle, setEvTitle] = useState('');
@@ -114,6 +163,9 @@ export const AdminContent: React.FC<AdminContentProps> = ({ mode, data, onRefres
     setNoticeMsg('');
     setConfirmBulkMode('none');
     setConfirmDeleteSingleId(null);
+    setConfirmResetPollId(null);
+    setConfirmDeletePollId(null);
+    setExpandedVoterPollId(null);
   }, [mode]);
 
   const formatFileSize = (bytes: number): string => {
@@ -164,113 +216,832 @@ export const AdminContent: React.FC<AdminContentProps> = ({ mode, data, onRefres
   };
 
   if (mode === 'voting') {
-    const handleCreatePoll = async (e: React.FormEvent) => {
+    const todayIso = new Date().toISOString().slice(0, 10);
+
+    const resetPollForm = () => {
+      setEditingPollId(null);
+      setPollTitle('');
+      setPollDesc('');
+      setPollCategory('Kebijakan & PKB');
+      setPollDeadline(new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10));
+      setPollDeptId('all');
+      setPollQuorum(50);
+      setPollAnonymous(true);
+      setPollAllowChange(false);
+      setPollOptionDrafts([{ label: '' }, { label: '' }]);
+    };
+
+    const startEditPoll = (poll: Poll) => {
+      setEditingPollId(poll.id);
+      setPollTitle(poll.title);
+      setPollDesc(poll.description);
+      setPollCategory(poll.category || 'Umum');
+      setPollDeadline(poll.deadline || todayIso);
+      setPollDeptId(poll.targetDepartmentId || 'all');
+      setPollQuorum(poll.quorumTarget ?? 0);
+      setPollAnonymous(poll.anonymous !== false);
+      setPollAllowChange(Boolean(poll.allowChangeVote));
+      setPollOptionDrafts(
+        poll.options.length >= 2
+          ? poll.options.map((o) => ({ id: o.id, label: o.label, votes: o.votes }))
+          : [{ label: '' }, { label: '' }]
+      );
+      setErrorMsg('');
+      setNoticeMsg('');
+    };
+
+    const handleSubmitPoll = async (e: React.FormEvent) => {
       e.preventDefault();
-      const options = pollOptionsText.split('\n').map((s) => s.trim()).filter(Boolean);
-      if (options.length < 2) {
-        setErrorMsg('Minimal harus terdapat 2 opsi pilihan voting yang tidak kosong.');
+      const cleanedOptions = pollOptionDrafts
+        .map((o) => ({ id: o.id, label: o.label.trim() }))
+        .filter((o) => o.label.length > 0);
+
+      if (cleanedOptions.length < 2) {
+        setErrorMsg('Minimal harus terdapat 2 opsi pilihan voting yang terisi.');
         return;
       }
-      await runAction(
-        async () => {
-          await api.adminCreatePoll({ title: pollTitle, description: pollDesc, deadline: pollDeadline, options });
-          setPollTitle('');
-          setPollDesc('');
-        },
-        'Voting baru berhasil diterbitkan.',
-        'Gagal menerbitkan voting.'
-      );
+
+      if (editingPollId) {
+        await runAction(
+          async () => {
+            await api.adminUpdatePoll(editingPollId, {
+              title: pollTitle.trim(),
+              description: pollDesc.trim(),
+              category: pollCategory,
+              deadline: pollDeadline,
+              targetDepartmentId: pollDeptId,
+              quorumTarget: Math.max(0, Number(pollQuorum) || 0),
+              anonymous: pollAnonymous,
+              allowChangeVote: pollAllowChange,
+              options: cleanedOptions,
+            });
+            resetPollForm();
+          },
+          'Konfigurasi dan opsi voting berhasil diperbarui.',
+          'Gagal memperbarui voting.'
+        );
+      } else {
+        await runAction(
+          async () => {
+            await api.adminCreatePoll({
+              title: pollTitle.trim(),
+              description: pollDesc.trim(),
+              category: pollCategory,
+              deadline: pollDeadline,
+              targetDepartmentId: pollDeptId,
+              quorumTarget: Math.max(0, Number(pollQuorum) || 0),
+              anonymous: pollAnonymous,
+              allowChangeVote: pollAllowChange,
+              options: cleanedOptions.map((o) => o.label),
+            });
+            resetPollForm();
+          },
+          'Voting baru berhasil diterbitkan.',
+          'Gagal menerbitkan voting.'
+        );
+      }
     };
+
+    const exportPollCsv = (poll: Poll) => {
+      const total = poll.options.reduce((s, o) => s + o.votes, 0);
+      const deptName =
+        !poll.targetDepartmentId || poll.targetDepartmentId === 'all'
+          ? 'Semua Anggota'
+          : data.departments.find((d) => d.id === poll.targetDepartmentId)?.name || poll.targetDepartmentId;
+
+      const rows = [
+        ['Judul Voting', 'Kategori', 'Sasaran', 'Status', 'Batas Waktu', 'Target Kuorum', 'Opsi Pilihan', 'Jumlah Suara', 'Persentase (%)'],
+        ...poll.options.map((opt) => {
+          const pct = total > 0 ? ((opt.votes / total) * 100).toFixed(1) : '0.0';
+          return [
+            poll.title,
+            poll.category || 'Umum',
+            deptName,
+            poll.active ? (poll.deadline < todayIso ? 'Kedaluwarsa' : 'Aktif') : 'Ditutup',
+            poll.deadline,
+            String(poll.quorumTarget || 0),
+            opt.label,
+            String(opt.votes),
+            pct,
+          ];
+        }),
+        ['TOTAL PARTISIPASI', '', '', '', '', '', '', String(total), total > 0 ? '100.0' : '0.0'],
+      ];
+
+      const csv = rows.map((row) => row.map(sanitizeCsvCell).join(',')).join('\n');
+      const blob = new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `hasil-voting-${poll.id}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      setNoticeMsg(`Rekap hasil "${poll.title}" berhasil diunduh ke format CSV.`);
+    };
+
+    const totalPolls = data.polls.length;
+    const activePollsCount = data.polls.filter(
+      (p) => p.active && (!p.deadline || p.deadline >= todayIso)
+    ).length;
+    const closedOrExpiredCount = data.polls.filter(
+      (p) => !p.active || (Boolean(p.deadline) && p.deadline < todayIso)
+    ).length;
+    const totalVotesCast = data.polls.reduce(
+      (sum, p) => sum + p.options.reduce((acc, o) => acc + o.votes, 0),
+      0
+    );
+
+    const filteredPolls = data.polls.filter((p) => {
+      const isExpired = Boolean(p.deadline && p.deadline < todayIso);
+      if (pollStatusFilter === 'active' && (!p.active || isExpired)) return false;
+      if (pollStatusFilter === 'closed' && p.active) return false;
+      if (pollStatusFilter === 'expired' && !isExpired) return false;
+      if (pollCatFilter !== 'Semua' && (p.category || 'Umum') !== pollCatFilter) return false;
+
+      if (pollSearch.trim()) {
+        const q = pollSearch.toLowerCase();
+        const matchTitle = p.title.toLowerCase().includes(q);
+        const matchDesc = p.description.toLowerCase().includes(q);
+        const matchOpt = p.options.some((o) => o.label.toLowerCase().includes(q));
+        if (!matchTitle && !matchDesc && !matchOpt) return false;
+      }
+      return true;
+    });
+
+    const visibleMemberById = new Map(
+      data.users
+        .filter((u) => u.id !== 'usr-superadmin' && u.username?.toLowerCase() !== 'administrator')
+        .map((u) => [u.id, u])
+    );
 
     return (
       <div className="space-y-6">
-        <div>
-          <h1 className="text-xl font-bold text-slate-900">Manajemen Voting dan Polling</h1>
-          <p className="text-sm text-slate-500">Buat jajak pendapat baru dan pantau rekapitulasi suara anggota.</p>
+        <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
+          <div>
+            <h1 className="text-xl font-bold text-slate-900">Manajemen Voting dan Polling</h1>
+            <p className="text-sm text-slate-500">
+              Atur kategori, target departemen, kuorum partisipasi, kerahasiaan suara, dan ekspor rekapitulasi hasil.
+            </p>
+          </div>
         </div>
+
         {feedbackBanner}
 
+        {/* KPI Ringkasan Voting */}
+        <div className="grid grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-slate-200 rounded-xl border border-slate-200 bg-white lg:grid-cols-4">
+          <div className="p-4">
+            <p className="text-xs font-medium text-slate-500">Total Agenda Voting</p>
+            <p className="mt-1 font-mono text-2xl font-bold text-slate-900 tabular-nums">{totalPolls}</p>
+            <p className="mt-0.5 text-[11px] text-slate-400">Seluruh polling terdaftar</p>
+          </div>
+          <div className="p-4">
+            <p className="text-xs font-medium text-slate-500">Aktif Berjalan</p>
+            <p className="mt-1 font-mono text-2xl font-bold text-emerald-700 tabular-nums">{activePollsCount}</p>
+            <p className="mt-0.5 text-[11px] text-slate-400">Terbuka &amp; belum kedaluwarsa</p>
+          </div>
+          <div className="p-4">
+            <p className="text-xs font-medium text-slate-500">Ditutup / Kedaluwarsa</p>
+            <p className="mt-1 font-mono text-2xl font-bold text-slate-700 tabular-nums">{closedOrExpiredCount}</p>
+            <p className="mt-0.5 text-[11px] text-slate-400">Selesai atau melewati batas</p>
+          </div>
+          <div className="p-4">
+            <p className="text-xs font-medium text-slate-500">Total Suara Masuk</p>
+            <p className="mt-1 font-mono text-2xl font-bold text-blue-900 tabular-nums">
+              {totalVotesCast.toLocaleString('id-ID')}
+            </p>
+            <p className="mt-0.5 text-[11px] text-slate-400">Akumulasi seluruh pilihan</p>
+          </div>
+        </div>
+
         <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">
-          <form onSubmit={handleCreatePoll} className="lg:col-span-5 space-y-4 rounded-xl border border-slate-200 bg-white p-6 self-start">
-            <h2 className="text-base font-bold text-slate-900">Buat Voting Baru</h2>
-            <input
-              type="text"
-              required
-              value={pollTitle}
-              onChange={(e) => setPollTitle(e.target.value)}
-              placeholder="Judul Voting / Pemilihan"
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-            />
-            <textarea
-              rows={2}
-              value={pollDesc}
-              onChange={(e) => setPollDesc(e.target.value)}
-              placeholder="Deskripsi singkat..."
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-            />
+          {/* Form Buat / Edit Voting */}
+          <form
+            onSubmit={handleSubmitPoll}
+            className="lg:col-span-5 space-y-4 rounded-xl border border-slate-200 bg-white p-6 self-start"
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div className="flex items-center gap-2">
+                <Vote className="h-4 w-4 text-blue-900" />
+                <h2 className="text-base font-bold text-slate-900">
+                  {editingPollId ? 'Edit Konfigurasi Voting' : 'Buat Voting Baru'}
+                </h2>
+              </div>
+              {editingPollId && (
+                <button
+                  type="button"
+                  onClick={resetPollForm}
+                  className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50"
+                >
+                  <X className="h-3.5 w-3.5" />
+                  Batal Edit
+                </button>
+              )}
+            </div>
+
             <div>
-              <label className="mb-1 block text-xs font-medium text-slate-600">Batas Waktu</label>
+              <label className="mb-1 block text-xs font-medium text-slate-700">Judul Voting / Pemilihan</label>
               <input
-                type="date"
-                value={pollDeadline}
-                onChange={(e) => setPollDeadline(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-medium text-slate-600">Opsi Pilihan (satu per baris)</label>
-              <textarea
-                rows={4}
+                type="text"
                 required
-                value={pollOptionsText}
-                onChange={(e) => setPollOptionsText(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                value={pollTitle}
+                onChange={(e) => setPollTitle(e.target.value)}
+                placeholder="Contoh: Persetujuan Jadwal Libur Bersama 2027"
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-900 focus:outline-hidden"
               />
             </div>
-            <button type="submit" disabled={busy} className="w-full rounded-lg bg-blue-900 py-2.5 text-sm font-semibold text-white">
-              Terbitkan Voting
+
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-700">Deskripsi &amp; Konteks</label>
+              <textarea
+                rows={2}
+                value={pollDesc}
+                onChange={(e) => setPollDesc(e.target.value)}
+                placeholder="Jelaskan tujuan, latar belakang, atau ketentuan pemungutan suara..."
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-900 focus:outline-hidden"
+              />
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-700">Kategori Voting</label>
+                <select
+                  value={pollCategory}
+                  onChange={(e) => setPollCategory(e.target.value as PollCategory)}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-900 focus:outline-hidden"
+                >
+                  {POLL_CATEGORIES.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-700">Batas Waktu (Deadline)</label>
+                <input
+                  type="date"
+                  required
+                  value={pollDeadline}
+                  onChange={(e) => setPollDeadline(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-900 focus:outline-hidden"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-700">Sasaran Pemilih</label>
+                <select
+                  value={pollDeptId}
+                  onChange={(e) => setPollDeptId(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-900 focus:outline-hidden"
+                >
+                  <option value="all">Semua Departemen (Seluruh Anggota)</option>
+                  {data.departments
+                    .filter((d) => d.active)
+                    .map((d) => (
+                      <option key={d.id} value={d.id}>
+                        Khusus {d.name}
+                      </option>
+                    ))}
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-700">
+                  Target Kuorum (Suara)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  max={5000}
+                  value={pollQuorum}
+                  onChange={(e) => setPollQuorum(Math.max(0, Number(e.target.value) || 0))}
+                  placeholder="0 = tanpa kuorum"
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm focus:border-blue-900 focus:outline-hidden"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-3">
+              <label className="flex cursor-pointer items-start gap-2.5 text-xs text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={pollAnonymous}
+                  onChange={(e) => setPollAnonymous(e.target.checked)}
+                  className="mt-0.5 rounded border-slate-300 text-blue-900"
+                />
+                <span>
+                  <span className="font-semibold text-slate-900">Voting Rahasia (Anonim)</span>
+                  <span className="block text-[11px] text-slate-500">
+                    Jika nonaktif, daftar pemilih yang sudah berpartisipasi dapat dilihat pengurus.
+                  </span>
+                </span>
+              </label>
+
+              <label className="flex cursor-pointer items-start gap-2.5 text-xs text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={pollAllowChange}
+                  onChange={(e) => setPollAllowChange(e.target.checked)}
+                  className="mt-0.5 rounded border-slate-300 text-blue-900"
+                />
+                <span>
+                  <span className="font-semibold text-slate-900">Izinkan Ubah Pilihan</span>
+                  <span className="block text-[11px] text-slate-500">
+                    Anggota dapat mengganti suara selama periode voting masih terbuka.
+                  </span>
+                </span>
+              </label>
+            </div>
+
+            {/* Dynamic Option Builder */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-medium text-slate-700">
+                  Opsi Pilihan ({pollOptionDrafts.length})
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setPollOptionDrafts((prev) => [...prev, { label: '' }])}
+                  className="inline-flex items-center gap-1 rounded-md border border-blue-200 bg-blue-50 px-2.5 py-1 text-[11px] font-semibold text-blue-900 hover:bg-blue-100"
+                >
+                  <Plus className="h-3 w-3" />
+                  Tambah Opsi
+                </button>
+              </div>
+
+              <div className="space-y-2">
+                {pollOptionDrafts.map((opt, idx) => {
+                  const hasVotes = (opt.votes || 0) > 0;
+                  const canDelete = pollOptionDrafts.length > 2 && !hasVotes;
+                  return (
+                    <div key={opt.id || `draft-${idx}`} className="flex items-center gap-2">
+                      <span className="w-5 shrink-0 font-mono text-xs text-slate-400 tabular-nums">
+                        {idx + 1}.
+                      </span>
+                      <input
+                        type="text"
+                        required
+                        value={opt.label}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setPollOptionDrafts((prev) =>
+                            prev.map((item, i) => (i === idx ? { ...item, label: val } : item))
+                          );
+                        }}
+                        placeholder={`Opsi pilihan ke-${idx + 1}`}
+                        className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm focus:border-blue-900 focus:outline-hidden"
+                      />
+                      {hasVotes && (
+                        <span
+                          title="Opsi ini sudah memiliki suara masuk sehingga tidak dapat dihapus sebelum di-reset"
+                          className="shrink-0 rounded bg-slate-100 px-2 py-1 font-mono text-[11px] font-semibold text-slate-600 tabular-nums"
+                        >
+                          {opt.votes} suara
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        disabled={!canDelete}
+                        onClick={() =>
+                          setPollOptionDrafts((prev) => prev.filter((_, i) => i !== idx))
+                        }
+                        title={
+                          hasVotes
+                            ? 'Tidak dapat menghapus opsi yang sudah memiliki suara'
+                            : pollOptionDrafts.length <= 2
+                              ? 'Minimal 2 opsi pilihan'
+                              : 'Hapus opsi'
+                        }
+                        className="rounded-lg border border-slate-200 p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600 disabled:cursor-not-allowed disabled:opacity-40"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+              {editingPollId && (
+                <p className="text-[11px] text-slate-500">
+                  Catatan: Opsi yang sudah memiliki suara masuk tetap dipertahankan agar integritas rekapitulasi terjaga. Gunakan fitur &ldquo;Reset Suara&rdquo; jika ingin mengulang dari nol.
+                </p>
+              )}
+            </div>
+
+            <button
+              type="submit"
+              disabled={busy}
+              className="w-full rounded-lg bg-blue-900 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-blue-950 disabled:opacity-60"
+            >
+              {busy
+                ? 'Menyimpan...'
+                : editingPollId
+                  ? 'Simpan Perubahan Voting'
+                  : 'Terbitkan Voting Baru'}
             </button>
           </form>
 
+          {/* Daftar & Monitoring Voting */}
           <div className="lg:col-span-7 space-y-4">
-            {data.polls.map((p) => {
-              const total = p.options.reduce((s, o) => s + o.votes, 0);
-              return (
-                <div key={p.id} className="rounded-xl border border-slate-200 bg-white p-5 space-y-3">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className={p.active ? 'font-semibold text-emerald-700' : 'text-slate-500'}>
-                      {p.active ? 'Aktif' : 'Ditutup'} · Batas {p.deadline}
-                    </span>
+            {/* Search & Filters */}
+            <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
+                <div className="relative sm:col-span-5">
+                  <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                  <input
+                    type="text"
+                    value={pollSearch}
+                    onChange={(e) => setPollSearch(e.target.value)}
+                    placeholder="Cari judul, deskripsi, atau opsi..."
+                    className="w-full rounded-lg border border-slate-300 py-2 pl-9 pr-8 text-xs focus:border-blue-900 focus:outline-hidden"
+                  />
+                  {pollSearch && (
                     <button
                       type="button"
-                      disabled={busy}
-                      onClick={() =>
-                        runAction(
-                          () => api.adminTogglePoll(p.id, !p.active).then(() => undefined),
-                          `Status voting "${p.title}" diperbarui.`,
-                          'Gagal mengubah status voting.'
-                        )
-                      }
-                      className="rounded border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                      onClick={() => setPollSearch('')}
+                      aria-label="Hapus pencarian"
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
                     >
-                      {p.active ? 'Tutup Voting' : 'Buka Kembali'}
+                      <X className="h-3.5 w-3.5" />
                     </button>
-                  </div>
-                  <h3 className="text-base font-bold text-slate-900">{p.title}</h3>
-                  <div className="space-y-1.5 text-xs">
-                    {p.options.map((o) => (
-                      <div key={o.id} className="flex justify-between">
-                        <span className="text-slate-700">{o.label}</span>
-                        <span className="font-mono font-semibold tabular-nums">{o.votes} suara</span>
-                      </div>
-                    ))}
-                    <p className="border-t border-slate-100 pt-2 font-mono text-slate-500 tabular-nums">
-                      Total partisipasi: {total} suara
-                    </p>
-                  </div>
+                  )}
                 </div>
-              );
-            })}
+                <div className="sm:col-span-4">
+                  <select
+                    value={pollCatFilter}
+                    onChange={(e) => setPollCatFilter(e.target.value as 'Semua' | PollCategory)}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs focus:border-blue-900 focus:outline-hidden"
+                  >
+                    <option value="Semua">Semua Kategori</option>
+                    {POLL_CATEGORIES.map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="sm:col-span-3">
+                  <select
+                    value={pollStatusFilter}
+                    onChange={(e) =>
+                      setPollStatusFilter(e.target.value as 'all' | 'active' | 'closed' | 'expired')
+                    }
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs focus:border-blue-900 focus:outline-hidden"
+                  >
+                    <option value="all">Semua Status</option>
+                    <option value="active">Aktif Berjalan</option>
+                    <option value="closed">Ditutup Manual</option>
+                    <option value="expired">Kedaluwarsa</option>
+                  </select>
+                </div>
+              </div>
+              <p className="text-[11px] text-slate-500">
+                Menampilkan <span className="font-mono font-semibold text-slate-800">{filteredPolls.length}</span> dari{' '}
+                <span className="font-mono font-semibold text-slate-800">{data.polls.length}</span> agenda voting
+              </p>
+            </div>
+
+            {filteredPolls.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-slate-300 bg-white p-8 text-center">
+                <Vote className="mx-auto h-8 w-8 text-slate-300" />
+                <p className="mt-2 text-sm font-semibold text-slate-700">
+                  Tidak ada voting yang sesuai filter
+                </p>
+                <p className="mt-1 text-xs text-slate-500">
+                  Ubah kata kunci pencarian atau reset filter untuk melihat seluruh polling.
+                </p>
+              </div>
+            ) : (
+              filteredPolls.map((p) => {
+                const total = p.options.reduce((s, o) => s + o.votes, 0);
+                const maxVotes = Math.max(0, ...p.options.map((o) => o.votes));
+                const isExpired = Boolean(p.deadline && p.deadline < todayIso);
+                const quorumTarget = p.quorumTarget || 0;
+                const quorumPct = quorumTarget > 0 ? Math.min(100, Math.round((total / quorumTarget) * 100)) : 0;
+                const targetDeptName =
+                  !p.targetDepartmentId || p.targetDepartmentId === 'all'
+                    ? 'Semua Anggota'
+                    : data.departments.find((d) => d.id === p.targetDepartmentId)?.name || p.targetDepartmentId;
+                const isVotersExpanded = expandedVoterPollId === p.id;
+                const isResetting = confirmResetPollId === p.id;
+                const isDeleting = confirmDeletePollId === p.id;
+
+                return (
+                  <div key={p.id} className="rounded-xl border border-slate-200 bg-white p-5 space-y-4">
+                    {/* Header metadata */}
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                        <span
+                          className={`inline-flex items-center gap-1 rounded px-2 py-0.5 font-semibold ${
+                            !p.active
+                              ? 'bg-slate-100 text-slate-600'
+                              : isExpired
+                                ? 'bg-amber-100 text-amber-800'
+                                : 'bg-emerald-100 text-emerald-800'
+                          }`}
+                        >
+                          {!p.active ? (
+                            <>
+                              <Lock className="h-3 w-3" />
+                              Ditutup
+                            </>
+                          ) : isExpired ? (
+                            <>
+                              <Clock className="h-3 w-3" />
+                              Kedaluwarsa
+                            </>
+                          ) : (
+                            <>
+                              <CheckCircle2 className="h-3 w-3" />
+                              Aktif
+                            </>
+                          )}
+                        </span>
+                        <span className="rounded bg-blue-50 px-2 py-0.5 font-medium text-blue-900">
+                          {p.category || 'Umum'}
+                        </span>
+                        <span className="inline-flex items-center gap-1 rounded bg-slate-100 px-2 py-0.5 font-medium text-slate-700">
+                          <Building2 className="h-3 w-3 text-slate-400" />
+                          {targetDeptName}
+                        </span>
+                        <span className="inline-flex items-center gap-1 rounded bg-slate-100 px-2 py-0.5 font-medium text-slate-600">
+                          <ShieldCheck className="h-3 w-3 text-slate-400" />
+                          {p.anonymous !== false ? 'Anonim' : 'Terbuka'}
+                        </span>
+                        {p.allowChangeVote && (
+                          <span className="inline-flex items-center gap-1 rounded bg-teal-50 px-2 py-0.5 font-medium text-teal-800">
+                            <RefreshCw className="h-3 w-3" />
+                            Bisa Ubah Pilihan
+                          </span>
+                        )}
+                      </div>
+
+                      <span className="inline-flex items-center gap-1 font-mono text-xs text-slate-500 tabular-nums">
+                        <Calendar className="h-3.5 w-3.5 text-slate-400" />
+                        Batas: {p.deadline}
+                      </span>
+                    </div>
+
+                    {/* Title & Desc */}
+                    <div>
+                      <h3 className="text-base font-bold text-slate-900">{p.title}</h3>
+                      {p.description && (
+                        <p className="mt-1 text-xs leading-relaxed text-slate-600">{p.description}</p>
+                      )}
+                    </div>
+
+                    {/* Quorum Bar */}
+                    {quorumTarget > 0 && (
+                      <div className="rounded-lg border border-slate-100 bg-slate-50 px-3 py-2.5 space-y-1.5">
+                        <div className="flex items-center justify-between text-[11px]">
+                          <span className="font-medium text-slate-600">Progres Kuorum Partisipasi</span>
+                          <span
+                            className={`font-mono font-semibold tabular-nums ${
+                              total >= quorumTarget ? 'text-emerald-700' : 'text-slate-700'
+                            }`}
+                          >
+                            {total} / {quorumTarget} suara ({quorumPct}%)
+                            {total >= quorumTarget ? ' · Kuorum Tercapai' : ''}
+                          </span>
+                        </div>
+                        <svg viewBox="0 0 1000 8" className="h-2 w-full overflow-hidden rounded-full" preserveAspectRatio="none">
+                          <rect x="0" y="0" width="1000" height="8" rx="4" className="fill-slate-200" />
+                          {quorumPct > 0 && (
+                            <rect
+                              x="0"
+                              y="0"
+                              width={Math.max(8, quorumPct * 10)}
+                              height="8"
+                              rx="4"
+                              className={total >= quorumTarget ? 'fill-emerald-600' : 'fill-blue-900'}
+                            />
+                          )}
+                        </svg>
+                      </div>
+                    )}
+
+                    {/* Options Results with SVG Bars */}
+                    <div className="space-y-2.5 text-xs">
+                      {p.options.map((o) => {
+                        const pct = total > 0 ? Math.round((o.votes / total) * 100) : 0;
+                        const isLeader = total > 0 && o.votes === maxVotes;
+                        return (
+                          <div key={o.id} className="space-y-1">
+                            <div className="flex items-center justify-between gap-2">
+                              <span
+                                className={`font-medium ${
+                                  isLeader ? 'text-blue-900 font-semibold' : 'text-slate-700'
+                                }`}
+                              >
+                                {o.label}
+                                {isLeader && total > 0 ? ' (Unggul)' : ''}
+                              </span>
+                              <span className="shrink-0 font-mono font-semibold text-slate-800 tabular-nums">
+                                {pct}% · {o.votes} suara
+                              </span>
+                            </div>
+                            <svg viewBox="0 0 1000 8" className="h-2 w-full overflow-hidden rounded-full" preserveAspectRatio="none">
+                              <rect x="0" y="0" width="1000" height="8" rx="4" className="fill-slate-100" />
+                              {pct > 0 && (
+                                <rect
+                                  x="0"
+                                  y="0"
+                                  width={Math.max(8, pct * 10)}
+                                  height="8"
+                                  rx="4"
+                                  className={isLeader ? 'fill-blue-900' : 'fill-slate-400'}
+                                />
+                              )}
+                            </svg>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    {/* Footer Stats & Actions */}
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
+                      <span className="font-mono text-xs text-slate-500 tabular-nums">
+                        Total partisipasi: <strong className="text-slate-800">{total}</strong> suara ({p.votedUserIds.length} pemilih)
+                      </span>
+
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {p.anonymous === false && (
+                          <button
+                            type="button"
+                            onClick={() => setExpandedVoterPollId(isVotersExpanded ? null : p.id)}
+                            className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                          >
+                            <Users className="h-3.5 w-3.5" />
+                            {isVotersExpanded ? 'Tutup Pemilih' : `Pemilih (${p.votedUserIds.length})`}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => exportPollCsv(p)}
+                          className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                        >
+                          <Download className="h-3.5 w-3.5" />
+                          CSV
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => startEditPoll(p)}
+                          className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() =>
+                            runAction(
+                              () => api.adminTogglePoll(p.id, !p.active).then(() => undefined),
+                              `Status voting "${p.title}" diperbarui menjadi ${!p.active ? 'Aktif' : 'Ditutup'}.`,
+                              'Gagal mengubah status voting.'
+                            )
+                          }
+                          className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                        >
+                          {p.active ? <Lock className="h-3.5 w-3.5" /> : <Unlock className="h-3.5 w-3.5" />}
+                          {p.active ? 'Tutup' : 'Buka'}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busy || total === 0}
+                          onClick={() => {
+                            setConfirmDeletePollId(null);
+                            setConfirmResetPollId(isResetting ? null : p.id);
+                          }}
+                          className="inline-flex items-center gap-1 rounded-md border border-amber-200 bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-800 hover:bg-amber-100 disabled:opacity-40"
+                        >
+                          <RotateCcw className="h-3.5 w-3.5" />
+                          Reset
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => {
+                            setConfirmResetPollId(null);
+                            setConfirmDeletePollId(isDeleting ? null : p.id);
+                          }}
+                          className="inline-flex items-center gap-1 rounded-md border border-red-200 bg-red-50 px-2.5 py-1 text-xs font-medium text-red-700 hover:bg-red-100 disabled:opacity-50"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          Hapus
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Inline 2-step confirmation: Reset votes */}
+                    {isResetting && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                        <span className="flex items-center gap-1.5 font-medium">
+                          <AlertTriangle className="h-4 w-4 text-amber-700" />
+                          Reset seluruh ({total}) suara pada voting ini menjadi 0?
+                        </span>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setConfirmResetPollId(null)}
+                            className="rounded border border-amber-300 bg-white px-2.5 py-1 font-medium text-slate-700 hover:bg-slate-50"
+                          >
+                            Batal
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => {
+                              setConfirmResetPollId(null);
+                              runAction(
+                                () => api.adminResetPollVotes(p.id).then(() => undefined),
+                                `Seluruh suara pada "${p.title}" telah direset.`,
+                                'Gagal mereset suara voting.'
+                              );
+                            }}
+                            className="rounded bg-amber-700 px-2.5 py-1 font-semibold text-white hover:bg-amber-800"
+                          >
+                            Ya, Reset Suara
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Inline 2-step confirmation: Delete poll */}
+                    {isDeleting && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-900">
+                        <span className="flex items-center gap-1.5 font-medium">
+                          <AlertTriangle className="h-4 w-4 text-red-700" />
+                          Hapus permanen voting &ldquo;{p.title}&rdquo;? Tindakan ini tidak dapat dibatalkan.
+                        </span>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeletePollId(null)}
+                            className="rounded border border-red-300 bg-white px-2.5 py-1 font-medium text-slate-700 hover:bg-slate-50"
+                          >
+                            Batal
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => {
+                              setConfirmDeletePollId(null);
+                              if (editingPollId === p.id) resetPollForm();
+                              runAction(
+                                () => api.adminDeletePoll(p.id).then(() => undefined),
+                                `Voting "${p.title}" berhasil dihapus.`,
+                                'Gagal menghapus voting.'
+                              );
+                            }}
+                            className="rounded bg-red-700 px-2.5 py-1 font-semibold text-white hover:bg-red-800"
+                          >
+                            Ya, Hapus Permanen
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Expanded voter list for non-anonymous polls */}
+                    {p.anonymous === false && isVotersExpanded && (
+                      <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-2">
+                        <p className="text-xs font-semibold text-slate-700">
+                          Daftar Anggota yang Telah Memberikan Suara ({p.votedUserIds.length})
+                        </p>
+                        {p.votedUserIds.length === 0 ? (
+                          <p className="text-xs text-slate-500">Belum ada anggota yang memberikan suara.</p>
+                        ) : (
+                          <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                            {p.votedUserIds.map((uid) => {
+                              const voter = visibleMemberById.get(uid);
+                              const deptName = voter
+                                ? data.departments.find((d) => d.id === voter.departmentId)?.name || '-'
+                                : '-';
+                              return (
+                                <div
+                                  key={uid}
+                                  className="flex items-center justify-between rounded border border-slate-200 bg-white px-2.5 py-1.5 text-[11px]"
+                                >
+                                  <span className="font-medium text-slate-800">
+                                    {voter ? voter.name : 'Anggota Terdaftar'}
+                                  </span>
+                                  <span className="font-mono text-slate-500">
+                                    {voter ? `${voter.memberId} · ${deptName}` : uid}
+                                  </span>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })
+            )}
           </div>
         </div>
       </div>

@@ -2,7 +2,7 @@ import { jsPDF } from 'jspdf';
 import QRCode from 'qrcode';
 import { PublicUser, SystemSettings } from '../types/spm';
 import { buildKtaQrPayload, computeKtaCertificateCode } from './ktaCert';
-import { assetUrl } from './assetUrl';
+import { resolveBrandLogoUrl } from './brandLogo';
 
 export { computeKtaCertificateCode };
 
@@ -29,7 +29,8 @@ export async function downloadCertifiedKtaPdf(params: {
 }): Promise<string> {
   const { user, departmentName, settings } = params;
   const certCode = computeKtaCertificateCode(user);
-  const logoDataUrl = await loadImageAsDataUrl(assetUrl('/assets/aistudio/srm_b437dc58.jpg'));
+  const logoDataUrl = await loadImageAsDataUrl(resolveBrandLogoUrl(settings.logoUrl));
+  const logoFormat: 'PNG' | 'JPEG' = logoDataUrl?.startsWith('data:image/png') ? 'PNG' : 'JPEG';
 
   const doc = new jsPDF({
     orientation: 'portrait',
@@ -53,7 +54,7 @@ export async function downloadCertifiedKtaPdf(params: {
   // Masthead
   let cursorY = 24;
   if (logoDataUrl) {
-    doc.addImage(logoDataUrl, 'JPEG', marginX, cursorY - 2, 16, 16);
+    doc.addImage(logoDataUrl, logoFormat, marginX, cursorY - 2, 16, 16);
   } else {
     doc.setFillColor(30, 58, 138);
     doc.roundedRect(marginX, cursorY - 2, 16, 16, 2, 2, 'F');
@@ -127,7 +128,7 @@ export async function downloadCertifiedKtaPdf(params: {
   if (logoDataUrl) {
     doc.setFillColor(255, 255, 255);
     doc.roundedRect(cardX + 7, cardY + 4, 11, 11, 1.5, 1.5, 'F');
-    doc.addImage(logoDataUrl, 'JPEG', cardX + 7.5, cardY + 4.5, 10, 10);
+    doc.addImage(logoDataUrl, logoFormat, cardX + 7.5, cardY + 4.5, 10, 10);
   }
   const cardHeaderX = logoDataUrl ? cardX + 21 : cardX + 7;
   doc.setTextColor(147, 197, 253); // blue-300

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ArrowRight,
   Eye,
@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 import { Department, PublicPageKey, PublicUser, SystemSettings } from '../../types/spm';
 import { api, setStoredToken } from '../../lib/api';
-import { assetUrl } from '../../lib/assetUrl';
+import { resolveBrandLogoUrl } from '../../lib/brandLogo';
 
 interface FirstEntryLoginGateProps {
   settings: SystemSettings;
@@ -51,6 +51,10 @@ export const FirstEntryLoginGate: React.FC<FirstEntryLoginGateProps> = ({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [logoError, setLogoError] = useState(false);
+
+  useEffect(() => {
+    setLogoError(false);
+  }, [settings.logoUrl]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -102,8 +106,8 @@ export const FirstEntryLoginGate: React.FC<FirstEntryLoginGateProps> = ({
           <div className="flex items-center gap-3 whitespace-nowrap shrink-0">
             {!logoError ? (
               <img
-                src={assetUrl('/assets/aistudio/srm_b437dc58.jpg')}
-                alt="Logo SPM PT Nulab"
+                src={resolveBrandLogoUrl(settings.logoUrl)}
+                alt={`Logo ${settings.shortName}`}
                 referrerPolicy="no-referrer"
                 onError={() => setLogoError(true)}
                 className="h-9 w-9 shrink-0 rounded-md object-contain"

@@ -189,6 +189,13 @@ export interface Consultation {
   }[];
 }
 
+export type PollCategory =
+  | 'Kebijakan & PKB'
+  | 'Kesejahteraan & K3'
+  | 'Pemilihan Pengurus'
+  | 'Musyawarah & Agenda'
+  | 'Umum';
+
 export interface PollOption {
   id: string;
   label: string;
@@ -199,10 +206,19 @@ export interface Poll {
   id: string;
   title: string;
   description: string;
+  category?: PollCategory;
   deadline: string;
   active: boolean;
+  targetDepartmentId?: string;
+  quorumTarget?: number;
+  anonymous?: boolean;
+  allowChangeVote?: boolean;
+  createdAt?: string;
+  createdBy?: string;
   options: PollOption[];
   votedUserIds: string[];
+  voteSelections?: Record<string, string>;
+  myOptionId?: string;
 }
 
 export interface ForumReply {
@@ -292,6 +308,7 @@ export type PublicPageKey =
 export interface SystemSettings {
   organizationName: string;
   shortName: string;
+  logoUrl?: string;
   companySector: string;
   activePeriod: string;
   monthlyDuesAmount: number;

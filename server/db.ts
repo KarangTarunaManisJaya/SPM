@@ -202,6 +202,11 @@ function normalizeDatabase(db: SpmDatabase): boolean {
     dirty = true;
   }
 
+  if (typeof db.settings.logoUrl !== 'string' || !db.settings.logoUrl.trim()) {
+    db.settings.logoUrl = '/assets/aistudio/srm_b437dc58.jpg';
+    dirty = true;
+  }
+
   if (!Array.isArray(db.loginLogs)) {
     db.loginLogs = [];
     dirty = true;
@@ -262,6 +267,63 @@ function normalizeDatabase(db: SpmDatabase): boolean {
     }
     db.mediaAssets = Array.from(byUrl.values());
     dirty = true;
+  }
+
+  if (!Array.isArray(db.events)) {
+    db.events = [];
+    dirty = true;
+  }
+
+  if (!Array.isArray(db.aspirations)) {
+    db.aspirations = [];
+    dirty = true;
+  }
+
+  if (!Array.isArray(db.complaints)) {
+    db.complaints = [];
+    dirty = true;
+  }
+
+  if (!Array.isArray(db.announcements)) {
+    db.announcements = [];
+    dirty = true;
+  }
+
+  if (!Array.isArray(db.polls)) {
+    db.polls = [];
+    dirty = true;
+  } else {
+    db.polls = db.polls.map((poll) => {
+      const nextOptions = Array.isArray(poll.options)
+        ? poll.options.map((opt, idx) => ({
+            id: typeof opt.id === 'string' && opt.id ? opt.id : `opt-${poll.id}-${idx}`,
+            label: typeof opt.label === 'string' ? opt.label : `Opsi ${idx + 1}`,
+            votes:
+              typeof opt.votes === 'number' && Number.isFinite(opt.votes) && opt.votes >= 0
+                ? Math.round(opt.votes)
+                : 0,
+          }))
+        : [];
+      const nextVoted = Array.isArray(poll.votedUserIds)
+        ? Array.from(new Set(poll.votedUserIds.filter((id): id is string => typeof id === 'string')))
+        : [];
+      if (!Array.isArray(poll.options) || !Array.isArray(poll.votedUserIds)) {
+        dirty = true;
+      }
+      return {
+        ...poll,
+        category: poll.category || 'Umum',
+        targetDepartmentId: poll.targetDepartmentId || 'all',
+        quorumTarget:
+          typeof poll.quorumTarget === 'number' && Number.isFinite(poll.quorumTarget) && poll.quorumTarget >= 0
+            ? Math.round(poll.quorumTarget)
+            : 0,
+        anonymous: poll.anonymous !== false,
+        allowChangeVote: Boolean(poll.allowChangeVote),
+        options: nextOptions,
+        votedUserIds: nextVoted,
+      };
+    });
   }
 
   return dirty;

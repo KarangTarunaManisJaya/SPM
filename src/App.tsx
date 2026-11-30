@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Lock } from 'lucide-react';
 import { api, getStoredToken, hasConfiguredApiBase, PublicOverviewResponse, setStoredToken } from './lib/api';
+import { resolveBrandLogoUrl } from './lib/brandLogo';
 import { subscribeRealtimeUpdates } from './lib/realtime';
 import { NewsArticle, PublicUser, UnionEvent } from './types/spm';
 import { PublicHeader, PublicPage } from './components/public/PublicHeader';
@@ -89,14 +90,16 @@ export default function App() {
 
   useEffect(() => {
     const canonicalUrl = `${window.location.origin}${window.location.pathname}`;
+    const brandShort = overview?.settings?.shortName?.trim() || 'SPM Farmasi';
+    const brandFull = overview?.settings?.organizationName?.trim() || 'Serikat Pekerja Mandiri Farmasi';
     const resolvedTitle =
       area === 'admin'
-        ? 'Panel Pengurus & Admin — SPM PT Nulab'
+        ? `Panel Pengurus & Admin — ${brandShort}`
         : area === 'portal'
-          ? 'Portal Anggota — SPM PT Nulab'
+          ? `Portal Anggota — ${brandShort}`
           : publicPage === 'beranda'
-            ? 'SPM PT Nulab — Serikat Pekerja Mandiri Farmasi'
-            : `${PAGE_LABELS[publicPage]} — SPM PT Nulab`;
+            ? `${brandShort} — ${brandFull}`
+            : `${PAGE_LABELS[publicPage]} — ${brandShort}`;
 
     document.title = resolvedTitle;
 
@@ -116,7 +119,7 @@ export default function App() {
 
     const twTitleEl = document.querySelector('meta[name="twitter:title"]');
     if (twTitleEl) twTitleEl.setAttribute('content', resolvedTitle);
-  }, [area, publicPage]);
+  }, [area, publicPage, overview?.settings?.shortName, overview?.settings?.organizationName]);
 
   const loadPublicOverview = useCallback(async () => {
     const data = await api.getPublicOverview();
@@ -243,6 +246,14 @@ export default function App() {
     });
   };
 
+  useEffect(() => {
+    const resolvedLogo = resolveBrandLogoUrl(overview?.settings?.logoUrl);
+    const faviconEl = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
+    if (faviconEl) {
+      faviconEl.href = resolvedLogo;
+    }
+  }, [overview?.settings?.logoUrl]);
+
   if (loading) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-slate-50">
@@ -329,6 +340,7 @@ export default function App() {
         onNavigate={handleNavigatePublic}
         currentUser={currentUser}
         guestAllowedPages={guestAllowedPages}
+        settings={overview.settings}
         onOpenAuth={() => setAuthOpen(true)}
         onOpenPortal={() => setArea('portal')}
         onOpenAdmin={() => setArea('admin')}

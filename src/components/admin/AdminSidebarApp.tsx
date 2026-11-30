@@ -43,6 +43,7 @@ import {
 } from 'recharts';
 import { AnimatePresence, motion } from 'motion/react';
 import { AdminOverviewResponse, api, getStoredToken, resolveApiUrl } from '../../lib/api';
+import { resolveBrandLogoUrl } from '../../lib/brandLogo';
 import { subscribeRealtimeUpdates } from '../../lib/realtime';
 import { Department, PublicUser } from '../../types/spm';
 import { AdminDepartments } from './AdminDepartments';
@@ -584,6 +585,7 @@ export const AdminSidebarApp: React.FC<AdminSidebarAppProps> = ({
   const [showYoYComparison, setShowYoYComparison] = useState(false);
   const [showForecast, setShowForecast] = useState(false);
   const [topDepartmentsOnly, setTopDepartmentsOnly] = useState(false);
+  const [deptCategoryFilter, setDeptCategoryFilter] = useState<string>('all');
   const [selectedGrowthPoint, setSelectedGrowthPoint] = useState<MemberGrowthPoint | null>(null);
   const [editingTarget, setEditingTarget] = useState(false);
   const [targetInput, setTargetInput] = useState('20');
@@ -852,9 +854,19 @@ export const AdminSidebarApp: React.FC<AdminSidebarAppProps> = ({
     <div className="flex min-h-screen bg-slate-50">
       {/* Sidebar 260px */}
       <aside className="hidden w-64 shrink-0 flex-col border-r border-slate-200 bg-slate-900 text-slate-200 lg:flex">
-        <div className="flex h-16 items-center justify-between border-b border-slate-800 px-5">
-          <span className="text-sm font-bold tracking-tight text-white">Panel Pengurus SPM</span>
-          <span className="font-mono text-[11px] uppercase text-blue-300">{currentUser.role}</span>
+        <div className="flex h-16 items-center justify-between gap-2 border-b border-slate-800 px-4">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <img
+              src={resolveBrandLogoUrl(data.settings.logoUrl)}
+              alt={`Logo ${data.settings.shortName}`}
+              referrerPolicy="no-referrer"
+              className="h-7 w-7 shrink-0 rounded bg-white p-0.5 object-contain"
+            />
+            <span className="truncate text-sm font-bold tracking-tight text-white">
+              Panel {data.settings.shortName}
+            </span>
+          </div>
+          <span className="shrink-0 font-mono text-[11px] uppercase text-blue-300">{currentUser.role}</span>
         </div>
 
         <nav className="flex-1 space-y-0.5 overflow-y-auto p-3">
@@ -1548,7 +1560,20 @@ export const AdminSidebarApp: React.FC<AdminSidebarAppProps> = ({
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <h2 className="text-base font-bold text-slate-900">Sebaran Anggota per Departemen Terbesar</h2>
-                      <div className="flex items-center gap-3">
+                      <div className="flex flex-wrap items-center gap-2.5">
+                        <select
+                          value={deptCategoryFilter}
+                          onChange={(e) => setDeptCategoryFilter(e.target.value)}
+                          aria-label="Filter kategori departemen"
+                          className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 focus:border-blue-900 focus:outline-hidden"
+                        >
+                          <option value="all">Semua Kategori</option>
+                          {Array.from(new Set(data.departments.map((d) => d.category))).map((category) => (
+                            <option key={category} value={category}>
+                              {category}
+                            </option>
+                          ))}
+                        </select>
                         <button
                           type="button"
                           onClick={() => setTopDepartmentsOnly((prev) => !prev)}
@@ -1577,10 +1602,21 @@ export const AdminSidebarApp: React.FC<AdminSidebarAppProps> = ({
                       className="mt-4 space-y-1.5"
                     >
                       <AnimatePresence mode="popLayout" initial>
-                        {[...data.departments]
-                          .sort((a, b) => b.baseMemberCount - a.baseMemberCount)
-                          .slice(0, topDepartmentsOnly ? 5 : 7)
-                          .map((d, idx) => {
+                        {(() => {
+                          const visibleDepts = data.departments
+                            .filter((d) => deptCategoryFilter === 'all' || d.category === deptCategoryFilter)
+                            .sort((a, b) => b.baseMemberCount - a.baseMemberCount)
+                            .slice(0, topDepartmentsOnly ? 5 : 7);
+
+                          if (visibleDepts.length === 0) {
+                            return (
+                              <p className="py-6 text-center text-xs text-slate-500">
+                                Tidak ada departemen pada kategori ini.
+                              </p>
+                            );
+                          }
+
+                          return visibleDepts.map((d, idx) => {
                             const pct = Math.min(100, Math.round((d.baseMemberCount / 260) * 100));
                             return (
                               <motion.div
@@ -1621,7 +1657,8 @@ export const AdminSidebarApp: React.FC<AdminSidebarAppProps> = ({
                                 </div>
                               </motion.div>
                             );
-                          })}
+                          });
+                        })()}
                       </AnimatePresence>
                     </motion.div>
                   </motion.div>

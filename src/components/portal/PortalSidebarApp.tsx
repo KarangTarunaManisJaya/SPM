@@ -33,6 +33,7 @@ import {
 } from 'lucide-react';
 import QRCode from 'qrcode';
 import { assetUrl } from '../../lib/assetUrl';
+import { resolveBrandLogoUrl } from '../../lib/brandLogo';
 import { subscribeRealtimeUpdates } from '../../lib/realtime';
 import {
   ResponsiveContainer,
@@ -535,8 +536,8 @@ export const PortalSidebarApp: React.FC<PortalSidebarAppProps> = ({
         <div className="flex h-16 items-center justify-between gap-2 border-b border-slate-200 px-4">
           <div className="flex items-center gap-2 min-w-0">
             <img
-              src={assetUrl('/assets/aistudio/srm_b437dc58.jpg')}
-              alt="Logo SPM Farmasi"
+              src={resolveBrandLogoUrl(workspace.settings.logoUrl)}
+              alt={`Logo ${workspace.settings.shortName}`}
               referrerPolicy="no-referrer"
               className="h-7 w-7 shrink-0 rounded-md object-contain"
             />
@@ -729,7 +730,19 @@ export const PortalSidebarApp: React.FC<PortalSidebarAppProps> = ({
                   <div className="p-5">
                     <p className="text-xs text-slate-500">Voting Aktif</p>
                     <p className="mt-1.5 font-mono text-lg font-bold text-slate-900 tabular-nums">
-                      {polls.filter((p) => p.active && !p.votedUserIds.includes(user.id)).length} Belum Dipilih
+                      {(() => {
+                        const todayIso = new Date().toISOString().slice(0, 10);
+                        return polls.filter(
+                          (p) =>
+                            p.active &&
+                            (!p.deadline || p.deadline >= todayIso) &&
+                            (!p.targetDepartmentId ||
+                              p.targetDepartmentId === 'all' ||
+                              p.targetDepartmentId === user.departmentId) &&
+                            !p.votedUserIds.includes(user.id)
+                        ).length;
+                      })()}{' '}
+                      Belum Dipilih
                     </p>
                     <button
                       type="button"
@@ -1499,8 +1512,8 @@ export const PortalSidebarApp: React.FC<PortalSidebarAppProps> = ({
                         <div className="flex items-center justify-between border-b border-slate-800 px-6 py-4">
                           <div className="flex items-center gap-3">
                             <img
-                              src={assetUrl('/assets/aistudio/srm_b437dc58.jpg')}
-                              alt="Logo SPM Farmasi"
+                              src={resolveBrandLogoUrl(workspace.settings.logoUrl)}
+                              alt={`Logo ${workspace.settings.shortName}`}
                               referrerPolicy="no-referrer"
                               className="h-9 w-9 shrink-0 rounded bg-white p-0.5 object-contain"
                             />

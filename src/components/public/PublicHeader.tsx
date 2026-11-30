@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { ChevronDown, Lock, Menu, X } from 'lucide-react';
-import { PublicUser } from '../../types/spm';
-import { assetUrl } from '../../lib/assetUrl';
+import { PublicUser, SystemSettings } from '../../types/spm';
+import { resolveBrandLogoUrl } from '../../lib/brandLogo';
 
 export type PublicPage =
   | 'beranda'
@@ -18,6 +18,7 @@ interface PublicHeaderProps {
   onNavigate: (page: PublicPage) => void;
   currentUser: PublicUser | null;
   guestAllowedPages: PublicPage[];
+  settings?: Pick<SystemSettings, 'shortName' | 'organizationName' | 'logoUrl'>;
   onOpenAuth: () => void;
   onOpenPortal: () => void;
   onOpenAdmin: () => void;
@@ -28,6 +29,7 @@ export const PublicHeader: React.FC<PublicHeaderProps> = ({
   onNavigate,
   currentUser,
   guestAllowedPages,
+  settings,
   onOpenAuth,
   onOpenPortal,
   onOpenAdmin,
@@ -53,12 +55,12 @@ export const PublicHeader: React.FC<PublicHeaderProps> = ({
           className="flex items-center gap-2.5 text-left text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0 hover:text-blue-900 transition-colors"
         >
           <img
-            src={assetUrl('/assets/aistudio/srm_b437dc58.jpg')}
-            alt="Logo SPM Farmasi"
+            src={resolveBrandLogoUrl(settings?.logoUrl)}
+            alt={`Logo ${settings?.shortName || 'SPM Farmasi'}`}
             referrerPolicy="no-referrer"
             className="h-9 w-9 shrink-0 rounded-md object-contain"
           />
-          <span>SPM Farmasi</span>
+          <span>{settings?.shortName || 'SPM Farmasi'}</span>
         </button>
 
         {/* Zone 2: Clean single-line nav links */}

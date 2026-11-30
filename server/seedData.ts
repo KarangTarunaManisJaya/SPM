@@ -1236,6 +1236,7 @@ export function createSeedDatabase(): SpmDatabase {
     settings: {
       organizationName: 'Serikat Pekerja Mandiri Farmasi',
       shortName: 'SPM Farmasi',
+      logoUrl: '/assets/aistudio/srm_b437dc58.jpg',
       companySector: 'Industri Manufaktur & Laboratorium Farmasi',
       activePeriod: '2024–2027',
       monthlyDuesAmount: 25000,

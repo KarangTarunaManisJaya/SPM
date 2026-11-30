@@ -311,17 +311,49 @@ export const EventsPage: React.FC<EventsPageProps> = ({
                 >
                   <p className="font-mono text-xs font-semibold text-slate-700 tabular-nums">{day}</p>
                   <div className="mt-1.5 space-y-1">
-                    {dayEvents.map((ev) => (
-                      <button
-                        key={ev.id}
-                        type="button"
-                        onClick={() => (currentUser ? handleMemberRegister(ev) : onOpenAuth())}
-                        className="block w-full truncate rounded bg-blue-900 px-1.5 py-1 text-left text-[11px] font-medium text-white hover:bg-blue-950"
-                        title={`${ev.title} (${ev.time})`}
-                      >
-                        {ev.title}
-                      </button>
-                    ))}
+                    {dayEvents.map((ev) => {
+                      const count = ev.registeredUserIds.length + ev.registeredGuests.length;
+                      const isRegistered = currentUser ? ev.registeredUserIds.includes(currentUser.id) : false;
+                      const isFull = count >= ev.quota;
+                      return (
+                        <button
+                          key={ev.id}
+                          type="button"
+                          disabled={submitting}
+                          onClick={() => {
+                            if (!currentUser) {
+                              onOpenAuth();
+                              return;
+                            }
+                            if (isRegistered) {
+                              setFeedback({
+                                type: 'ok',
+                                text: `Anda sudah terdaftar pada agenda "${ev.title}" (${ev.date} · ${ev.time}).`,
+                              });
+                              return;
+                            }
+                            if (isFull) {
+                              setFeedback({
+                                type: 'err',
+                                text: `Kuota peserta untuk agenda "${ev.title}" sudah penuh.`,
+                              });
+                              return;
+                            }
+                            handleMemberRegister(ev);
+                          }}
+                          className={`block w-full truncate rounded px-1.5 py-1 text-left text-[11px] font-medium text-white ${
+                            isRegistered
+                              ? 'bg-emerald-700 hover:bg-emerald-800'
+                              : isFull
+                                ? 'bg-slate-500 hover:bg-slate-600'
+                                : 'bg-blue-900 hover:bg-blue-950'
+                          }`}
+                          title={`${ev.title} (${ev.time})${isRegistered ? ' · Terdaftar' : isFull ? ' · Penuh' : ''}`}
+                        >
+                          {isRegistered ? `✓ ${ev.title}` : ev.title}
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
               );
