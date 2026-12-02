@@ -101,7 +101,15 @@ const ADMIN_MENU: { id: AdminTab; label: string; icon: React.ComponentType<{ cla
 ];
 
 const INDONESIAN_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
-const MONTHLY_BASELINE_BY_MONTH = [15, 18, 21, 16, 22, 19, 14, 19, 25, 18, 23, 28];
+
+function isVisibleMemberUser(u: PublicUser): boolean {
+  return (
+    u.id !== 'usr-superadmin' &&
+    u.username?.toLowerCase() !== 'administrator' &&
+    u.memberId?.toUpperCase() !== 'SPM-ADM-0000' &&
+    u.email?.toLowerCase() !== 'administrator@spmfarmasi.or.id'
+  );
+}
 
 export type MemberGrowthRange = '3m' | '6m' | '1y' | 'all';
 
@@ -156,14 +164,13 @@ function computeLinearRegression(values: number[]): { slope: number; intercept: 
 
 function buildMemberGrowthSeries(
   totalMembers: number,
-  users: PublicUser[],
+  activeUsers: PublicUser[],
   range: MemberGrowthRange,
   monthlyDuesAmount: number,
   monthlyTarget: number,
   includeForecast = false
 ): MemberGrowthPoint[] {
   const now = new Date();
-  const activeUsers = users.filter((u) => u.status !== 'nonaktif');
   const duesPerMember = monthlyDuesAmount > 0 ? monthlyDuesAmount : 25000;
   const safeMonthlyTarget = monthlyTarget > 0 ? monthlyTarget : 20;
   const periodTarget = range === 'all' ? safeMonthlyTarget * 12 : safeMonthlyTarget;
@@ -229,66 +236,66 @@ function buildMemberGrowthSeries(
     const parsedYears = activeUsers
       .map((u) => Number(u.joinDate?.slice(0, 4)))
       .filter((y) => Number.isFinite(y) && y >= 2000 && y <= currentYear);
-    const startYear = parsedYears.length > 0 ? Math.min(...parsedYears) : currentYear - 5;
+    const earliestJoinYear = parsedYears.length > 0 ? Math.min(...parsedYears) : currentYear;
+    const startYear = Math.min(earliestJoinYear, currentYear - 1);
     const years: number[] = [];
     for (let y = startYear; y <= currentYear; y++) {
       years.push(y);
     }
 
-    const result = new Array<MemberGrowthPoint>(years.length);
-    let runningTotal = totalMembers;
-    for (let i = years.length - 1; i >= 0; i--) {
+    const result: MemberGrowthPoint[] = [];
+    let cumulative = 0;
+    let remainingUnassigned = activeUsers.filter((u) => {
+      const y = Number(u.joinDate?.slice(0, 4));
+      return !Number.isFinite(y) || y < startYear || y > currentYear;
+    }).length;
+
+    for (let i = 0; i < years.length; i++) {
       const year = years[i];
       const liveYearJoins = activeUsers.filter((u) => u.joinDate?.startsWith(String(year))).length;
-      const baseAnnual =
-        year === currentYear
-          ? Math.max(24, Math.round(totalMembers * 0.14))
-          : Math.max(18, Math.round(totalMembers * (0.08 + ((i % 3) * 0.02))));
-      const scaledBase = totalMembers <= 0 ? 0 : totalMembers < 150 ? Math.max(1, Math.round(baseAnnual)) : baseAnnual;
-      const anggotaBaru = i === 0 ? runningTotal : Math.min(Math.max(0, runningTotal - 50), scaledBase + liveYearJoins);
-      const finalNew = i === 0 ? Math.min(runningTotal, scaledBase + liveYearJoins) : anggotaBaru;
-      result[i] = enrichPoint(String(year), String(year), runningTotal, finalNew);
-      runningTotal = Math.max(0, runningTotal - finalNew);
+      const fallbackAdd = i === years.length - 1 ? remainingUnassigned : 0;
+      if (i === years.length - 1) remainingUnassigned = 0;
+      const anggotaBaru = liveYearJoins + fallbackAdd;
+      cumulative += anggotaBaru;
+      result.push(enrichPoint(String(year), String(year), cumulative, anggotaBaru));
     }
     return applyCumulativeTargets(result);
   }
 
-  // Build 24-month window so each of the latest 12 months aligns cleanly with the exact same month 1 year prior
-  const buckets: { key: string; bulan: string; baseIntake: number }[] = [];
+  // Build 24-month window strictly from real active member joinDate values
+  const buckets: { key: string; bulan: string }[] = [];
   for (let offset = 23; offset >= 0; offset--) {
     const d = new Date(now.getFullYear(), now.getMonth() - offset, 1);
     const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
     const bulan = `${INDONESIAN_MONTHS[d.getMonth()]} ${d.getFullYear()}`;
-    const baseline = MONTHLY_BASELINE_BY_MONTH[d.getMonth()];
-    const adjustedBaseline = offset === 0 ? 16 : offset >= 12 ? Math.max(8, Math.round(baseline * 0.85)) : baseline;
-    buckets.push({
-      key,
-      bulan,
-      baseIntake: adjustedBaseline,
-    });
+    buckets.push({ key, bulan });
   }
 
-  const rawNewCounts = buckets.map((bucket) => {
-    const liveJoins = activeUsers.filter((u) => u.joinDate?.startsWith(bucket.key)).length;
-    if (totalMembers <= 0) return 0;
-    const scaledBase =
-      totalMembers < 150 ? Math.max(1, Math.round((bucket.baseIntake * totalMembers) / 1500)) : bucket.baseIntake;
-    return scaledBase + liveJoins;
-  });
+  const firstKey = buckets[0].key;
+  const lastKey = buckets[buckets.length - 1].key;
+  const beforeWindowCount = activeUsers.filter((u) => {
+    const ym = (u.joinDate || '').slice(0, 7);
+    return !/^\d{4}-\d{2}$/.test(ym) || ym < firstKey;
+  }).length;
+  const futureCount = activeUsers.filter((u) => {
+    const ym = (u.joinDate || '').slice(0, 7);
+    return /^\d{4}-\d{2}$/.test(ym) && ym > lastKey;
+  }).length;
 
   const full24Months = new Array<{ key: string; bulan: string; totalAnggota: number; anggotaBaru: number }>(
     buckets.length
   );
-  let runningTotal = totalMembers;
-  for (let i = buckets.length - 1; i >= 0; i--) {
-    const anggotaBaru = Math.min(runningTotal, rawNewCounts[i]);
+  let cumulative = beforeWindowCount;
+  for (let i = 0; i < buckets.length; i++) {
+    const liveJoins = activeUsers.filter((u) => u.joinDate?.slice(0, 7) === buckets[i].key).length;
+    const anggotaBaru = i === buckets.length - 1 ? liveJoins + futureCount : liveJoins;
+    cumulative += anggotaBaru;
     full24Months[i] = {
       key: buckets[i].key,
       bulan: buckets[i].bulan,
-      totalAnggota: runningTotal,
+      totalAnggota: cumulative,
       anggotaBaru,
     };
-    runningTotal = Math.max(0, runningTotal - anggotaBaru);
   }
 
   const latest12 = full24Months.slice(12).map((cur, idx) => {
@@ -366,71 +373,64 @@ interface TopDeptNewJoin {
 function computeTopDepartmentsForPeriod(
   point: MemberGrowthPoint,
   departments: Department[],
-  users: PublicUser[]
+  activeUsers: PublicUser[]
 ): TopDeptNewJoin[] {
   const activeDepts = departments.filter((d) => d.active);
   const newMembersInPeriod = point.anggotaBaru ?? 0;
   if (point.isForecast || activeDepts.length === 0 || newMembersInPeriod <= 0) return [];
 
-  const activeUsers = users.filter((u) => u.status !== 'nonaktif');
   const liveByDept = new Map<string, number>();
-  let totalLive = 0;
-
+  const deptTotalById = new Map<string, number>();
   for (const u of activeUsers) {
-    if (u.joinDate?.startsWith(point.periodKey)) {
-      liveByDept.set(u.departmentId, (liveByDept.get(u.departmentId) || 0) + 1);
-      totalLive += 1;
+    if (u.departmentId) {
+      deptTotalById.set(u.departmentId, (deptTotalById.get(u.departmentId) || 0) + 1);
+      if (u.joinDate?.startsWith(point.periodKey)) {
+        liveByDept.set(u.departmentId, (liveByDept.get(u.departmentId) || 0) + 1);
+      }
     }
   }
 
-  const periodHash = point.periodKey
-    .split('')
-    .reduce((acc, ch, idx) => acc + ch.charCodeAt(0) * (idx + 3), 0);
+  const allocations = activeDepts
+    .map((dept) => {
+      const liveJoinedCount = liveByDept.get(dept.id) || 0;
+      const totalInDept = deptTotalById.get(dept.id) || 0;
+      return {
+        department: dept,
+        liveJoinedCount,
+        totalInDept,
+        newMembers: liveJoinedCount > 0 ? liveJoinedCount : 0,
+      };
+    })
+    .filter((item) => item.newMembers > 0);
 
-  const allocations = activeDepts.map((dept, idx) => {
-    const liveJoinedCount = liveByDept.get(dept.id) || 0;
-    const rotationalBoost = ((periodHash + idx * 29) % 7) + 1;
-    const weight = Math.max(1, dept.baseMemberCount * (0.65 + rotationalBoost * 0.12));
-    return {
-      department: dept,
-      liveJoinedCount,
-      weight,
-      assigned: liveJoinedCount,
-      frac: 0,
-    };
-  });
-
-  const remaining = Math.max(0, newMembersInPeriod - totalLive);
-  const totalWeight = allocations.reduce((s, a) => s + a.weight, 0);
-
-  if (remaining > 0 && totalWeight > 0) {
-    let allocated = 0;
-    for (const item of allocations) {
-      const exact = (item.weight / totalWeight) * remaining;
-      const whole = Math.floor(exact);
-      item.assigned += whole;
-      item.frac = exact - whole;
-      allocated += whole;
-    }
-    let leftover = remaining - allocated;
-    const byRemainder = [...allocations].sort((a, b) => b.frac - a.frac);
-    for (let i = 0; i < leftover && i < byRemainder.length; i++) {
-      byRemainder[i].assigned += 1;
-    }
+  if (allocations.length === 0) {
+    // Fallback jika anggota belum memiliki tanggal bergabung yang cocok dengan format YYYY-MM
+    return activeDepts
+      .map((dept) => ({
+        department: dept,
+        newMembers: deptTotalById.get(dept.id) || 0,
+        liveJoinedCount: deptTotalById.get(dept.id) || 0,
+        sharePct:
+          newMembersInPeriod > 0
+            ? ((deptTotalById.get(dept.id) || 0) / newMembersInPeriod) * 100
+            : 0,
+      }))
+      .filter((item) => item.newMembers > 0)
+      .sort((a, b) => b.newMembers - a.newMembers)
+      .slice(0, 5);
   }
 
   return allocations
-    .filter((item) => item.assigned > 0)
     .sort((a, b) => {
-      if (b.assigned !== a.assigned) return b.assigned - a.assigned;
-      return b.department.baseMemberCount - a.department.baseMemberCount;
+      if (b.newMembers !== a.newMembers) return b.newMembers - a.newMembers;
+      return b.totalInDept - a.totalInDept;
     })
     .slice(0, 5)
     .map((item) => ({
       department: item.department,
-      newMembers: item.assigned,
+      newMembers: item.newMembers,
       liveJoinedCount: item.liveJoinedCount,
-      sharePct: newMembersInPeriod > 0 ? (item.assigned / newMembersInPeriod) * 100 : 0,
+      sharePct: newMembersInPeriod > 0 ? (item.newMembers / newMembersInPeriod) * 100 : 0,
     }));
 }
 
@@ -698,13 +698,29 @@ export const AdminSidebarApp: React.FC<AdminSidebarAppProps> = ({
     );
   }
 
-  const totalMembers = data.departments.reduce((s, d) => s + (d.active ? d.baseMemberCount : 0), 0);
+  const visibleUsers = data.users.filter(isVisibleMemberUser);
+  const activeMemberUsers = visibleUsers.filter((u) => u.status === 'aktif');
+  const memberStatsByDeptId = new Map<string, { total: number; active: number }>();
+  for (const u of visibleUsers) {
+    if (!u.departmentId) continue;
+    const current = memberStatsByDeptId.get(u.departmentId) || { total: 0, active: 0 };
+    current.total += 1;
+    if (u.status === 'aktif') {
+      current.active += 1;
+    }
+    memberStatsByDeptId.set(u.departmentId, current);
+  }
+
+  const totalMembers = activeMemberUsers.length;
   const activeDepts = data.departments.filter((d) => d.active).length;
   const openComplaints = data.complaints.filter((c) => c.status !== 'Selesai').length;
   const cashBalance = data.financeEntries.reduce(
     (s, f) => s + (f.type === 'pemasukan' ? f.amount : -f.amount),
     0
   );
+  const visibleUserIds = new Set(visibleUsers.map((u) => u.id));
+  const activeMemberDues = (data.dues || []).filter((d) => visibleUserIds.has(d.userId));
+  const paidDuesCount = activeMemberDues.filter((d) => d.status === 'Lunas').length;
   const activeMenuLabel = ADMIN_MENU.find((m) => m.id === activeTab)?.label || 'Dashboard Pengurus';
   const monthlyTarget =
     typeof data.settings.monthlyMemberGrowthTarget === 'number' && data.settings.monthlyMemberGrowthTarget > 0
@@ -715,7 +731,7 @@ export const AdminSidebarApp: React.FC<AdminSidebarAppProps> = ({
   const forecastActive = showForecast && growthTimeRange !== 'all';
   const memberGrowthData = buildMemberGrowthSeries(
     totalMembers,
-    data.users,
+    activeMemberUsers,
     growthTimeRange,
     data.settings.monthlyDuesAmount,
     monthlyTarget,
@@ -1000,7 +1016,9 @@ export const AdminSidebarApp: React.FC<AdminSidebarAppProps> = ({
                     <p className="mt-1 font-mono text-2xl font-bold text-slate-900 tabular-nums">
                       {totalMembers.toLocaleString('id-ID')}
                     </p>
-                    <p className="mt-1 text-xs text-slate-500">{activeDepts} departemen aktif</p>
+                    <p className="mt-1 text-xs text-slate-500">
+                      {activeDepts} departemen aktif · {visibleUsers.length} tercatat
+                    </p>
                   </div>
                   <div className="p-5">
                     <p className="text-xs text-slate-500">Pengaduan Aktif</p>
@@ -1031,13 +1049,18 @@ export const AdminSidebarApp: React.FC<AdminSidebarAppProps> = ({
                     <p className="mt-1 font-mono text-2xl font-bold text-emerald-700 tabular-nums">
                       Rp {cashBalance.toLocaleString('id-ID')}
                     </p>
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab('keuangan')}
-                      className="mt-1 text-xs font-semibold text-blue-900 hover:underline"
-                    >
-                      Buku Kas
-                    </button>
+                    <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('keuangan')}
+                        className="text-xs font-semibold text-blue-900 hover:underline"
+                      >
+                        Buku Kas
+                      </button>
+                      <span className="text-[11px] text-slate-500">
+                        {paidDuesCount} iuran lunas
+                      </span>
+                    </div>
                   </div>
                 </div>
 
@@ -1340,20 +1363,23 @@ export const AdminSidebarApp: React.FC<AdminSidebarAppProps> = ({
                               <YAxis
                                 yAxisId="total"
                                 domain={[
-                                  (dataMin: number) =>
-                                    Math.max(0, (yoyActive ? Math.min(dataMin, minPrevYearTotal) : dataMin) - 40),
+                                  (dataMin: number) => {
+                                    const minVal = yoyActive ? Math.min(dataMin, minPrevYearTotal) : dataMin;
+                                    return Math.max(0, minVal - Math.max(2, Math.ceil(minVal * 0.15)));
+                                  },
                                   (dataMax: number) => {
                                     const ceiling = Math.max(
                                       dataMax,
                                       growthChartMode === 'kumulatif' ? maxTargetKumulatif : 0,
                                       forecastActive ? maxForecastTotal : 0
                                     );
-                                    return ceiling + 25;
+                                    return ceiling + Math.max(2, Math.ceil(ceiling * 0.2));
                                   },
                                 ]}
                                 tick={{ fontSize: 12, fill: '#64748b' }}
                                 axisLine={false}
                                 tickLine={false}
+                                allowDecimals={false}
                                 tickFormatter={(val: number) => val.toLocaleString('id-ID')}
                               />
                             )}
@@ -1608,9 +1634,20 @@ export const AdminSidebarApp: React.FC<AdminSidebarAppProps> = ({
                     >
                       <AnimatePresence mode="popLayout" initial>
                         {(() => {
+                          const getDeptActiveCount = (deptId: string) =>
+                            memberStatsByDeptId.get(deptId)?.active ?? 0;
+
                           const visibleDepts = data.departments
                             .filter((d) => deptCategoryFilter === 'all' || d.category === deptCategoryFilter)
-                            .sort((a, b) => b.baseMemberCount - a.baseMemberCount)
+                            .sort((a, b) => {
+                              const diff = getDeptActiveCount(b.id) - getDeptActiveCount(a.id);
+                              if (diff !== 0) return diff;
+                              const totalDiff =
+                                (memberStatsByDeptId.get(b.id)?.total ?? 0) -
+                                (memberStatsByDeptId.get(a.id)?.total ?? 0);
+                              if (totalDiff !== 0) return totalDiff;
+                              return a.name.localeCompare(b.name, 'id');
+                            })
                             .slice(0, topDepartmentsOnly ? 5 : 7);
 
                           if (visibleDepts.length === 0) {
@@ -1621,8 +1658,17 @@ export const AdminSidebarApp: React.FC<AdminSidebarAppProps> = ({
                             );
                           }
 
+                          const maxDeptCount = Math.max(
+                            1,
+                            ...visibleDepts.map((dept) => getDeptActiveCount(dept.id))
+                          );
+
                           return visibleDepts.map((d, idx) => {
-                            const pct = Math.min(100, Math.round((d.baseMemberCount / 260) * 100));
+                            const deptCount = getDeptActiveCount(d.id);
+                            const pct =
+                              deptCount > 0
+                                ? Math.min(100, Math.max(8, Math.round((deptCount / maxDeptCount) * 100)))
+                                : 0;
                             return (
                               <motion.div
                                 key={d.id}
@@ -1645,7 +1691,7 @@ export const AdminSidebarApp: React.FC<AdminSidebarAppProps> = ({
                                     {d.name}
                                   </span>
                                   <span className="font-mono font-semibold text-slate-900 tabular-nums transition-colors duration-200 group-hover:text-blue-700">
-                                    {d.baseMemberCount.toLocaleString('id-ID')} anggota
+                                    {deptCount.toLocaleString('id-ID')} anggota
                                   </span>
                                 </div>
                                 <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100 transition-all duration-200 group-hover:h-2.5 group-hover:bg-blue-100/80">
@@ -1857,7 +1903,7 @@ export const AdminSidebarApp: React.FC<AdminSidebarAppProps> = ({
                         ])
                       ).map((cat) => {
                         const grp = data.departments.filter((d) => d.category === cat && d.active);
-                        const sum = grp.reduce((s, d) => s + d.baseMemberCount, 0);
+                        const sum = grp.reduce((s, d) => s + (memberStatsByDeptId.get(d.id)?.active ?? 0), 0);
                         const pct = totalMembers > 0 ? ((sum / totalMembers) * 100).toFixed(1) : '0.0';
                         return (
                           <tr key={cat}>
@@ -1954,7 +2000,7 @@ export const AdminSidebarApp: React.FC<AdminSidebarAppProps> = ({
                   const topDepts = computeTopDepartmentsForPeriod(
                     selectedGrowthPoint,
                     data.departments,
-                    data.users
+                    activeMemberUsers
                   );
                   if (topDepts.length === 0) {
                     return (

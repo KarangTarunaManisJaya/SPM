@@ -118,6 +118,8 @@ export type EventCategory =
   | 'Kegiatan Sosial'
   | 'Aksi Organisasi';
 
+export type EventExecutionMode = 'Tatap Muka' | 'Online' | 'Hybrid';
+
 export interface UnionEvent {
   id: string;
   title: string;
@@ -127,16 +129,40 @@ export interface UnionEvent {
   location: string;
   description: string;
   quota: number;
+  mode?: EventExecutionMode;
+  meetingLink?: string;
+  organizer?: string;
+  speaker?: string;
+  targetScope?: string;
+  registrationDeadline?: string;
+  agendaPoints?: string[];
+  notes?: string;
   registeredUserIds: string[];
   registeredGuests: { name: string; department: string; email: string }[];
   status: 'terbuka' | 'penuh' | 'selesai';
 }
+
+export type AnnouncementCategory =
+  | 'Umum'
+  | 'Perundingan & PKB'
+  | 'K3 & Operasional'
+  | 'Kesejahteraan & Iuran'
+  | 'Keanggotaan'
+  | 'Darurat / Penting';
 
 export interface Announcement {
   id: string;
   title: string;
   content: string;
   priority: 'penting' | 'reguler';
+  category?: AnnouncementCategory;
+  letterNumber?: string;
+  targetAudience?: string;
+  issuerName?: string;
+  validUntil?: string;
+  summary?: string;
+  attachmentLabel?: string;
+  attachmentUrl?: string;
   publishedAt: string;
   active: boolean;
 }
@@ -282,6 +308,11 @@ export interface FinanceEntry {
   description: string;
   amount: number;
   recordedBy: string;
+  paymentMethod?: 'Transfer Bank' | 'Tunai / Kas Kecil' | 'Potong Gaji (Payroll)' | 'QRIS / Virtual Account' | 'Lainnya';
+  referenceNo?: string;
+  counterparty?: string;
+  departmentId?: string;
+  notes?: string;
 }
 
 export interface NotificationItem {

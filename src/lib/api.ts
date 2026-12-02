@@ -1,5 +1,6 @@
 import {
   Announcement,
+  AnnouncementCategory,
   Aspiration,
   AuditLog,
   Complaint,
@@ -8,6 +9,7 @@ import {
   Department,
   DuesRecord,
   EventCategory,
+  EventExecutionMode,
   FinanceEntry,
   ForumThread,
   LoginLog,
@@ -505,6 +507,14 @@ export const api = {
     location: string;
     description: string;
     quota: number;
+    mode?: EventExecutionMode;
+    meetingLink?: string;
+    organizer?: string;
+    speaker?: string;
+    targetScope?: string;
+    registrationDeadline?: string;
+    agendaPoints?: string[];
+    notes?: string;
   }) => request<{ event: UnionEvent }>('/api/admin/events', { method: 'POST', body: JSON.stringify(payload) }),
 
   adminUpdateEvent: (
@@ -518,6 +528,14 @@ export const api = {
       description?: string;
       quota?: number;
       status?: UnionEvent['status'];
+      mode?: EventExecutionMode;
+      meetingLink?: string;
+      organizer?: string;
+      speaker?: string;
+      targetScope?: string;
+      registrationDeadline?: string;
+      agendaPoints?: string[];
+      notes?: string;
     }
   ) => request<{ event: UnionEvent }>(`/api/admin/events/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),
 
@@ -533,12 +551,37 @@ export const api = {
   adminDeleteNews: (id: string) =>
     request<{ ok: boolean }>(`/api/admin/news/${id}`, { method: 'DELETE' }),
 
-  adminCreateAnnouncement: (payload: { title: string; content: string; priority: 'penting' | 'reguler' }) =>
-    request<{ announcement: Announcement }>('/api/admin/announcements', { method: 'POST', body: JSON.stringify(payload) }),
+  adminCreateAnnouncement: (payload: {
+    title: string;
+    content: string;
+    priority: 'penting' | 'reguler';
+    category?: AnnouncementCategory;
+    letterNumber?: string;
+    targetAudience?: string;
+    issuerName?: string;
+    validUntil?: string;
+    summary?: string;
+    attachmentLabel?: string;
+    attachmentUrl?: string;
+  }) => request<{ announcement: Announcement }>('/api/admin/announcements', { method: 'POST', body: JSON.stringify(payload) }),
 
   adminUpdateAnnouncement: (
     id: string,
-    payload: { title?: string; content?: string; priority?: 'penting' | 'reguler'; active?: boolean }
+    payload: {
+      title?: string;
+      content?: string;
+      priority?: 'penting' | 'reguler';
+      active?: boolean;
+      category?: AnnouncementCategory;
+      letterNumber?: string;
+      targetAudience?: string;
+      issuerName?: string;
+      validUntil?: string;
+      summary?: string;
+      attachmentLabel?: string;
+      attachmentUrl?: string;
+      notifyMembers?: boolean;
+    }
   ) =>
     request<{ announcement: Announcement }>(`/api/admin/announcements/${id}`, {
       method: 'PUT',
@@ -588,8 +631,34 @@ export const api = {
       }
     ),
 
-  adminCreateFinance: (payload: { date: string; type: 'pemasukan' | 'pengeluaran'; category: string; description: string; amount: number }) =>
-    request<{ entry: FinanceEntry }>('/api/admin/finance', { method: 'POST', body: JSON.stringify(payload) }),
+  adminCreateFinance: (payload: {
+    date: string;
+    type: 'pemasukan' | 'pengeluaran';
+    category: string;
+    description: string;
+    amount: number;
+    paymentMethod?: FinanceEntry['paymentMethod'];
+    referenceNo?: string;
+    counterparty?: string;
+    departmentId?: string;
+    notes?: string;
+  }) => request<{ entry: FinanceEntry }>('/api/admin/finance', { method: 'POST', body: JSON.stringify(payload) }),
+
+  adminUpdateFinance: (
+    id: string,
+    payload: {
+      date?: string;
+      type?: 'pemasukan' | 'pengeluaran';
+      category?: string;
+      description?: string;
+      amount?: number;
+      paymentMethod?: FinanceEntry['paymentMethod'];
+      referenceNo?: string;
+      counterparty?: string;
+      departmentId?: string;
+      notes?: string;
+    }
+  ) => request<{ entry: FinanceEntry }>(`/api/admin/finance/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),
 
   adminDeleteFinance: (id: string) =>
     request<{ ok: boolean }>(`/api/admin/finance/${id}`, { method: 'DELETE' }),

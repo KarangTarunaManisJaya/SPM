@@ -39,8 +39,10 @@ import {
 import { AdminOverviewResponse, api } from '../../lib/api';
 import { safeHrefUrl, safeImageUrl } from '../../lib/assetUrl';
 import {
+  AnnouncementCategory,
   DocumentStatus,
   EventCategory,
+  EventExecutionMode,
   MediaAsset,
   NewsArticle,
   NewsAttachment,
@@ -67,6 +69,17 @@ const DOCUMENT_CATEGORIES: UnionDocument['category'][] = [
 ];
 
 const DOCUMENT_STATUSES: DocumentStatus[] = ['Berlaku', 'Draf', 'Arsip'];
+
+const EVENT_EXECUTION_MODES: EventExecutionMode[] = ['Tatap Muka', 'Online', 'Hybrid'];
+
+const ANNOUNCEMENT_CATEGORIES: AnnouncementCategory[] = [
+  'Umum',
+  'Perundingan & PKB',
+  'K3 & Operasional',
+  'Kesejahteraan & Iuran',
+  'Keanggotaan',
+  'Darurat / Penting',
+];
 
 function sanitizeCsvCell(value: string | number): string {
   const raw = String(value ?? '');
@@ -106,18 +119,27 @@ export const AdminContent: React.FC<AdminContentProps> = ({ mode, data, onRefres
   const [confirmResetPollId, setConfirmResetPollId] = useState<string | null>(null);
   const [confirmDeletePollId, setConfirmDeletePollId] = useState<string | null>(null);
 
-  // Event
+  // Event (detailed management)
   const [editingEventId, setEditingEventId] = useState<string | null>(null);
   const [evTitle, setEvTitle] = useState('');
   const [evCat, setEvCat] = useState<EventCategory>('Rapat Anggota');
-  const [evDate, setEvDate] = useState('2026-12-20');
+  const [evDate, setEvDate] = useState(() => new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10));
   const [evTime, setEvTime] = useState('09:00 – 12:00 WIB');
   const [evLoc, setEvLoc] = useState('Aula Gedung Diklat');
   const [evQuota, setEvQuota] = useState(100);
+  const [evMode, setEvMode] = useState<EventExecutionMode>('Tatap Muka');
+  const [evMeetingLink, setEvMeetingLink] = useState('');
+  const [evOrganizer, setEvOrganizer] = useState('Bidang Organisasi & Kaderisasi SPM');
+  const [evSpeaker, setEvSpeaker] = useState('');
+  const [evTargetScope, setEvTargetScope] = useState('Seluruh Anggota & Pengurus');
+  const [evRegDeadline, setEvRegDeadline] = useState('');
+  const [evAgendaText, setEvAgendaText] = useState('');
+  const [evNotes, setEvNotes] = useState('');
   const [evDesc, setEvDesc] = useState('');
   const [evStatus, setEvStatus] = useState<'terbuka' | 'penuh' | 'selesai'>('terbuka');
   const [evSearch, setEvSearch] = useState('');
   const [evCatFilter, setEvCatFilter] = useState<'Semua' | EventCategory>('Semua');
+  const [evStatusFilter, setEvStatusFilter] = useState<'all' | 'terbuka' | 'penuh' | 'selesai'>('all');
   const [inspectEventId, setInspectEventId] = useState<string | null>(null);
   const [confirmDeleteEventId, setConfirmDeleteEventId] = useState<string | null>(null);
 
@@ -193,13 +215,24 @@ export const AdminContent: React.FC<AdminContentProps> = ({ mode, data, onRefres
   const [mediaUrlCaption, setMediaUrlCaption] = useState('');
   const [copiedMediaId, setCopiedMediaId] = useState<string | null>(null);
 
-  // Announcement
+  // Announcement (detailed management)
   const [editingAnnId, setEditingAnnId] = useState<string | null>(null);
   const [annTitle, setAnnTitle] = useState('');
   const [annContent, setAnnContent] = useState('');
   const [annPriority, setAnnPriority] = useState<'penting' | 'reguler'>('penting');
+  const [annCategory, setAnnCategory] = useState<AnnouncementCategory>('Umum');
+  const [annLetterNumber, setAnnLetterNumber] = useState('');
+  const [annTargetAudience, setAnnTargetAudience] = useState('Seluruh Anggota & Karyawan');
+  const [annIssuerName, setAnnIssuerName] = useState('Pengurus Inti SPM Farmasi');
+  const [annValidUntil, setAnnValidUntil] = useState('');
+  const [annSummary, setAnnSummary] = useState('');
+  const [annAttachmentLabel, setAnnAttachmentLabel] = useState('');
+  const [annAttachmentUrl, setAnnAttachmentUrl] = useState('');
+  const [annActive, setAnnActive] = useState(true);
+  const [annNotifyOnUpdate, setAnnNotifyOnUpdate] = useState(false);
   const [annSearch, setAnnSearch] = useState('');
   const [annStatusFilter, setAnnStatusFilter] = useState<'all' | 'active' | 'archived'>('all');
+  const [annPriorityFilter, setAnnPriorityFilter] = useState<'all' | 'penting' | 'reguler'>('all');
   const [confirmDeleteAnnId, setConfirmDeleteAnnId] = useState<string | null>(null);
 
   const [busy, setBusy] = useState(false);
@@ -1116,14 +1149,30 @@ export const AdminContent: React.FC<AdminContentProps> = ({ mode, data, onRefres
   }
 
   if (mode === 'kegiatan') {
+    const activeMemberCount = data.users.filter(
+      (u) =>
+        u.id !== 'usr-superadmin' &&
+        u.username?.toLowerCase() !== 'administrator' &&
+        u.memberId?.toUpperCase() !== 'SPM-ADM-0000' &&
+        u.status === 'aktif'
+    ).length;
+
     const resetEventForm = () => {
       setEditingEventId(null);
       setEvTitle('');
       setEvCat('Rapat Anggota');
-      setEvDate('2026-12-20');
+      setEvDate(new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10));
       setEvTime('09:00 – 12:00 WIB');
       setEvLoc('Aula Gedung Diklat');
       setEvQuota(100);
+      setEvMode('Tatap Muka');
+      setEvMeetingLink('');
+      setEvOrganizer('Bidang Organisasi & Kaderisasi SPM');
+      setEvSpeaker('');
+      setEvTargetScope('Seluruh Anggota & Pengurus');
+      setEvRegDeadline('');
+      setEvAgendaText('');
+      setEvNotes('');
       setEvDesc('');
       setEvStatus('terbuka');
     };
@@ -1136,23 +1185,50 @@ export const AdminContent: React.FC<AdminContentProps> = ({ mode, data, onRefres
       setEvTime(ev.time);
       setEvLoc(ev.location);
       setEvQuota(ev.quota);
+      setEvMode(ev.mode || 'Tatap Muka');
+      setEvMeetingLink(ev.meetingLink || '');
+      setEvOrganizer(ev.organizer || '');
+      setEvSpeaker(ev.speaker || '');
+      setEvTargetScope(ev.targetScope || 'Seluruh Anggota & Pengurus');
+      setEvRegDeadline(ev.registrationDeadline || '');
+      setEvAgendaText((ev.agendaPoints || []).join('\n'));
+      setEvNotes(ev.notes || '');
       setEvDesc(ev.description);
       setEvStatus(ev.status);
     };
 
+    const parseAgendaLines = (raw: string): string[] =>
+      raw
+        .split('\n')
+        .map((line) => line.replace(/^[-•*\d.)\s]+/, '').trim())
+        .filter(Boolean);
+
     const handleSubmitEvent = async (e: React.FormEvent) => {
       e.preventDefault();
+      const agendaPoints = parseAgendaLines(evAgendaText);
+      const sharedPayload = {
+        title: evTitle.trim(),
+        category: evCat,
+        date: evDate,
+        time: evTime.trim(),
+        location: evLoc.trim(),
+        quota: Number(evQuota),
+        mode: evMode,
+        meetingLink: evMode !== 'Tatap Muka' ? evMeetingLink.trim() || undefined : undefined,
+        organizer: evOrganizer.trim() || undefined,
+        speaker: evSpeaker.trim() || undefined,
+        targetScope: evTargetScope.trim() || undefined,
+        registrationDeadline: evRegDeadline.trim() || undefined,
+        agendaPoints,
+        notes: evNotes.trim() || undefined,
+        description: evDesc.trim(),
+      };
+
       if (editingEventId) {
         await runAction(
           async () => {
             await api.adminUpdateEvent(editingEventId, {
-              title: evTitle,
-              category: evCat,
-              date: evDate,
-              time: evTime,
-              location: evLoc,
-              quota: evQuota,
-              description: evDesc,
+              ...sharedPayload,
               status: evStatus,
             });
             resetEventForm();
@@ -1163,15 +1239,7 @@ export const AdminContent: React.FC<AdminContentProps> = ({ mode, data, onRefres
       } else {
         await runAction(
           async () => {
-            await api.adminCreateEvent({
-              title: evTitle,
-              category: evCat,
-              date: evDate,
-              time: evTime,
-              location: evLoc,
-              quota: evQuota,
-              description: evDesc,
-            });
+            await api.adminCreateEvent(sharedPayload);
             resetEventForm();
           },
           'Agenda kegiatan baru berhasil disimpan.',
@@ -1182,12 +1250,16 @@ export const AdminContent: React.FC<AdminContentProps> = ({ mode, data, onRefres
 
     const filteredEvents = data.events.filter((ev) => {
       if (evCatFilter !== 'Semua' && ev.category !== evCatFilter) return false;
+      if (evStatusFilter !== 'all' && ev.status !== evStatusFilter) return false;
       if (evSearch.trim()) {
         const q = evSearch.trim().toLowerCase();
         const hit =
           ev.title.toLowerCase().includes(q) ||
           ev.location.toLowerCase().includes(q) ||
-          ev.description.toLowerCase().includes(q);
+          ev.description.toLowerCase().includes(q) ||
+          (ev.organizer || '').toLowerCase().includes(q) ||
+          (ev.speaker || '').toLowerCase().includes(q) ||
+          (ev.targetScope || '').toLowerCase().includes(q);
         if (!hit) return false;
       }
       return true;
@@ -1229,103 +1301,349 @@ export const AdminContent: React.FC<AdminContentProps> = ({ mode, data, onRefres
       URL.revokeObjectURL(url);
     };
 
+    const editingEventObj = editingEventId ? data.events.find((e) => e.id === editingEventId) : null;
+    const minEditQuota = editingEventObj
+      ? Math.max(1, editingEventObj.registeredUserIds.length + editingEventObj.registeredGuests.length)
+      : 1;
+
     return (
       <div className="space-y-6">
         <div>
           <h1 className="text-xl font-bold text-slate-900">Manajemen Agenda Kegiatan</h1>
           <p className="text-sm text-slate-500">
-            Publikasikan, ubah status, dan pantau daftar peserta jadwal rapat, pelatihan, musyawarah, serta kegiatan sosial.
+            Publikasikan, kelola format pelaksanaan, susunan acara, penanggung jawab, dan pantau daftar peserta kegiatan serikat.
           </p>
         </div>
         {feedbackBanner}
 
         <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">
-          <form onSubmit={handleSubmitEvent} className="lg:col-span-5 space-y-3 rounded-xl border border-slate-200 bg-white p-6 self-start">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="text-base font-bold text-slate-900">
-                {editingEventId ? 'Ubah Agenda Kegiatan' : 'Tambah Agenda Kegiatan'}
-              </h2>
+          <form onSubmit={handleSubmitEvent} className="lg:col-span-5 space-y-4 rounded-xl border border-slate-200 bg-white p-6 self-start">
+            <div className="flex items-start justify-between gap-2 border-b border-slate-100 pb-3">
+              <div>
+                <h2 className="text-base font-bold text-slate-900">
+                  {editingEventId ? 'Ubah Agenda Kegiatan' : 'Tambah Agenda Kegiatan'}
+                </h2>
+                <p className="text-[11px] text-slate-500">
+                  {editingEventId
+                    ? 'Perbarui jadwal, kuota, format pelaksanaan, maupun susunan acara.'
+                    : 'Lengkapi rincian jadwal, sasaran peserta, format, dan susunan materi.'}
+                </p>
+              </div>
               {editingEventId && (
                 <button
                   type="button"
                   onClick={resetEventForm}
-                  className="text-xs font-semibold text-slate-500 hover:text-slate-800"
+                  className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-600 hover:bg-slate-50"
                 >
-                  Batal Ubah
+                  <X className="h-3.5 w-3.5" />
+                  Batal
                 </button>
               )}
             </div>
-            <input
-              type="text"
-              required
-              value={evTitle}
-              onChange={(e) => setEvTitle(e.target.value)}
-              placeholder="Nama Kegiatan"
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-            />
-            <select
-              value={evCat}
-              onChange={(e) => setEvCat(e.target.value as EventCategory)}
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-            >
-              <option value="Rapat Anggota">Rapat Anggota</option>
-              <option value="Rapat Pengurus">Rapat Pengurus</option>
-              <option value="Musyawarah">Musyawarah</option>
-              <option value="Pendidikan dan Pelatihan">Pendidikan dan Pelatihan</option>
-              <option value="Kegiatan Sosial">Kegiatan Sosial</option>
-              <option value="Aksi Organisasi">Aksi Organisasi</option>
-            </select>
-            <div className="grid grid-cols-2 gap-3">
-              <input type="date" required value={evDate} onChange={(e) => setEvDate(e.target.value)} className="rounded-lg border border-slate-300 px-3 py-2 text-sm" />
-              <input type="text" required value={evTime} onChange={(e) => setEvTime(e.target.value)} placeholder="Jam" className="rounded-lg border border-slate-300 px-3 py-2 text-sm" />
-            </div>
-            <div className="grid grid-cols-3 gap-3">
-              <input type="text" required value={evLoc} onChange={(e) => setEvLoc(e.target.value)} placeholder="Lokasi" className="col-span-2 rounded-lg border border-slate-300 px-3 py-2 text-sm" />
-              <input type="number" min={1} required value={evQuota} onChange={(e) => setEvQuota(Number(e.target.value))} className="rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm" />
-            </div>
-            {editingEventId && (
+
+            <div className="space-y-3 rounded-lg border border-slate-200 bg-slate-50/60 p-3.5">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                1. Identitas &amp; Sasaran Kegiatan
+              </p>
+
               <div>
-                <label className="mb-1 block text-xs font-medium text-slate-600">Status Agenda</label>
-                <select
-                  value={evStatus}
-                  onChange={(e) => setEvStatus(e.target.value as 'terbuka' | 'penuh' | 'selesai')}
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                >
-                  <option value="terbuka">Terbuka</option>
-                  <option value="penuh">Penuh</option>
-                  <option value="selesai">Selesai</option>
-                </select>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  Nama Kegiatan <span className="text-red-600">*</span>
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={evTitle}
+                  onChange={(e) => setEvTitle(e.target.value)}
+                  placeholder="Contoh: Sosialisasi PKB Periode 2026–2028"
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs focus:border-blue-900 focus:outline-hidden"
+                />
               </div>
-            )}
-            <textarea
-              rows={3}
-              required
-              value={evDesc}
-              onChange={(e) => setEvDesc(e.target.value)}
-              placeholder="Deskripsi agenda..."
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-            />
-            <button type="submit" disabled={busy} className="w-full rounded-lg bg-blue-900 py-2.5 text-sm font-semibold text-white hover:bg-blue-950 disabled:opacity-50">
-              {editingEventId ? 'Simpan Perubahan Agenda' : 'Simpan Agenda'}
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">Kategori Kegiatan</label>
+                  <select
+                    value={evCat}
+                    onChange={(e) => setEvCat(e.target.value as EventCategory)}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs focus:border-blue-900 focus:outline-hidden"
+                  >
+                    <option value="Rapat Anggota">Rapat Anggota</option>
+                    <option value="Rapat Pengurus">Rapat Pengurus</option>
+                    <option value="Musyawarah">Musyawarah</option>
+                    <option value="Pendidikan dan Pelatihan">Pendidikan dan Pelatihan</option>
+                    <option value="Kegiatan Sosial">Kegiatan Sosial</option>
+                    <option value="Aksi Organisasi">Aksi Organisasi</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">Sasaran Peserta</label>
+                  <select
+                    value={
+                      [
+                        'Seluruh Anggota & Pengurus',
+                        'Pengurus & Koordinator Unit',
+                        'Perwakilan Shift & Departemen',
+                        'Terbuka untuk Umum / Karyawan',
+                        ...data.departments.filter((d) => d.active).map((d) => `Unit ${d.name}`),
+                      ].includes(evTargetScope)
+                        ? evTargetScope
+                        : 'Seluruh Anggota & Pengurus'
+                    }
+                    onChange={(e) => setEvTargetScope(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs focus:border-blue-900 focus:outline-hidden"
+                  >
+                    <option value="Seluruh Anggota & Pengurus">Seluruh Anggota &amp; Pengurus</option>
+                    <option value="Pengurus & Koordinator Unit">Pengurus &amp; Koordinator Unit</option>
+                    <option value="Perwakilan Shift & Departemen">Perwakilan Shift &amp; Departemen</option>
+                    <option value="Terbuka untuk Umum / Karyawan">Terbuka untuk Umum / Karyawan</option>
+                    {data.departments
+                      .filter((d) => d.active)
+                      .map((d) => (
+                        <option key={d.id} value={`Unit ${d.name}`}>
+                          Unit {d.name}
+                        </option>
+                      ))}
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            <div className="space-y-3 rounded-lg border border-slate-200 bg-slate-50/60 p-3.5">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                2. Jadwal, Format &amp; Kuota
+              </p>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    Tanggal Pelaksanaan <span className="text-red-600">*</span>
+                  </label>
+                  <input
+                    type="date"
+                    required
+                    value={evDate}
+                    onChange={(e) => setEvDate(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs focus:border-blue-900 focus:outline-hidden"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    Batas Pendaftaran (Opsional)
+                  </label>
+                  <input
+                    type="date"
+                    value={evRegDeadline}
+                    onChange={(e) => setEvRegDeadline(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs focus:border-blue-900 focus:outline-hidden"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    Waktu / Jam <span className="text-red-600">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={evTime}
+                    onChange={(e) => setEvTime(e.target.value)}
+                    placeholder="09:00 – 12:00 WIB"
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs focus:border-blue-900 focus:outline-hidden"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">Format Pelaksanaan</label>
+                  <select
+                    value={evMode}
+                    onChange={(e) => setEvMode(e.target.value as EventExecutionMode)}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs focus:border-blue-900 focus:outline-hidden"
+                  >
+                    {EVENT_EXECUTION_MODES.map((m) => (
+                      <option key={m} value={m}>
+                        {m}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <div className="sm:col-span-2">
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    Lokasi / Ruang <span className="text-red-600">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={evLoc}
+                    onChange={(e) => setEvLoc(e.target.value)}
+                    placeholder="Aula Gedung Diklat / Ruang Rapat 2"
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs focus:border-blue-900 focus:outline-hidden"
+                  />
+                </div>
+                <div>
+                  <div className="mb-1 flex items-center justify-between gap-1">
+                    <label className="text-xs font-semibold text-slate-700">
+                      Kuota <span className="text-red-600">*</span>
+                    </label>
+                    {activeMemberCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setEvQuota(Math.max(minEditQuota, activeMemberCount))}
+                        className="text-[10px] font-semibold text-blue-900 hover:underline"
+                      >
+                        {activeMemberCount} Aktif
+                      </button>
+                    )}
+                  </div>
+                  <input
+                    type="number"
+                    min={minEditQuota}
+                    max={10000}
+                    required
+                    value={evQuota}
+                    onChange={(e) => setEvQuota(Number(e.target.value))}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-xs focus:border-blue-900 focus:outline-hidden"
+                  />
+                </div>
+              </div>
+
+              {evMode !== 'Tatap Muka' && (
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    Tautan Rapat Online (Zoom / Meet)
+                  </label>
+                  <input
+                    type="url"
+                    value={evMeetingLink}
+                    onChange={(e) => setEvMeetingLink(e.target.value)}
+                    placeholder="https://meet.google.com/xxx-xxxx-xxx"
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs focus:border-blue-900 focus:outline-hidden"
+                  />
+                </div>
+              )}
+            </div>
+
+            <div className="space-y-3 rounded-lg border border-slate-200 bg-slate-50/60 p-3.5">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                3. Penanggung Jawab &amp; Susunan Acara
+              </p>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    Penanggung Jawab / Panitia
+                  </label>
+                  <input
+                    type="text"
+                    value={evOrganizer}
+                    onChange={(e) => setEvOrganizer(e.target.value)}
+                    placeholder="Bidang Organisasi & Kaderisasi"
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs focus:border-blue-900 focus:outline-hidden"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    Narasumber / Pemimpin Rapat
+                  </label>
+                  <input
+                    type="text"
+                    value={evSpeaker}
+                    onChange={(e) => setEvSpeaker(e.target.value)}
+                    placeholder="Ketua Umum / Tim Advokasi"
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs focus:border-blue-900 focus:outline-hidden"
+                  />
+                </div>
+              </div>
+
+              {editingEventId && (
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">Status Agenda</label>
+                  <select
+                    value={evStatus}
+                    onChange={(e) => setEvStatus(e.target.value as 'terbuka' | 'penuh' | 'selesai')}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs focus:border-blue-900 focus:outline-hidden"
+                  >
+                    <option value="terbuka">Terbuka (Menerima Pendaftaran)</option>
+                    <option value="penuh">Penuh</option>
+                    <option value="selesai">Selesai / Terlaksana</option>
+                  </select>
+                </div>
+              )}
+
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  Poin Susunan Acara / Materi (1 baris per poin)
+                </label>
+                <textarea
+                  rows={3}
+                  value={evAgendaText}
+                  onChange={(e) => setEvAgendaText(e.target.value)}
+                  placeholder={'Pembukaan & Sambutan Ketua SPM\nPemaparan Materi Utama\nSesi Tanya Jawab & Rekomendasi'}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs focus:border-blue-900 focus:outline-hidden"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  Deskripsi Lengkap Agenda <span className="text-red-600">*</span>
+                </label>
+                <textarea
+                  rows={3}
+                  required
+                  value={evDesc}
+                  onChange={(e) => setEvDesc(e.target.value)}
+                  placeholder="Uraikan tujuan, latar belakang, serta manfaat kegiatan bagi anggota..."
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs focus:border-blue-900 focus:outline-hidden"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  Persyaratan / Catatan Peserta (Opsional)
+                </label>
+                <input
+                  type="text"
+                  value={evNotes}
+                  onChange={(e) => setEvNotes(e.target.value)}
+                  placeholder="Mis. Membawa ID Card / KTA atau berpakaian seragam kerja"
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs focus:border-blue-900 focus:outline-hidden"
+                />
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={busy}
+              className="w-full rounded-lg bg-blue-900 py-2.5 text-xs font-semibold text-white hover:bg-blue-950 disabled:opacity-50"
+            >
+              {busy
+                ? 'Menyimpan...'
+                : editingEventId
+                  ? 'Simpan Perubahan Agenda'
+                  : 'Simpan & Publikasikan Agenda'}
             </button>
           </form>
 
           <div className="lg:col-span-7 space-y-3">
             <div className="grid grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-white p-3.5 sm:grid-cols-12 sm:items-center">
-              <div className="relative sm:col-span-7">
+              <div className="relative sm:col-span-5">
                 <Search className="pointer-events-none absolute top-2.5 left-3 h-4 w-4 text-slate-400" />
                 <input
                   type="text"
                   value={evSearch}
                   onChange={(e) => setEvSearch(e.target.value)}
-                  placeholder="Cari nama kegiatan atau lokasi..."
+                  placeholder="Cari judul, lokasi, panitia, atau narasumber..."
                   className="w-full rounded-lg border border-slate-300 py-1.5 pr-3 pl-9 text-xs focus:border-blue-900 focus:outline-hidden"
                 />
               </div>
               <select
                 value={evCatFilter}
                 onChange={(e) => setEvCatFilter(e.target.value as 'Semua' | EventCategory)}
-                className="sm:col-span-5 rounded-lg border border-slate-300 px-3 py-1.5 text-xs focus:border-blue-900 focus:outline-hidden"
+                className="sm:col-span-4 rounded-lg border border-slate-300 px-3 py-1.5 text-xs focus:border-blue-900 focus:outline-hidden"
               >
                 <option value="Semua">Semua Kategori ({data.events.length})</option>
                 <option value="Rapat Anggota">Rapat Anggota</option>
@@ -1334,6 +1652,18 @@ export const AdminContent: React.FC<AdminContentProps> = ({ mode, data, onRefres
                 <option value="Pendidikan dan Pelatihan">Pendidikan dan Pelatihan</option>
                 <option value="Kegiatan Sosial">Kegiatan Sosial</option>
                 <option value="Aksi Organisasi">Aksi Organisasi</option>
+              </select>
+              <select
+                value={evStatusFilter}
+                onChange={(e) =>
+                  setEvStatusFilter(e.target.value as 'all' | 'terbuka' | 'penuh' | 'selesai')
+                }
+                className="sm:col-span-3 rounded-lg border border-slate-300 px-3 py-1.5 text-xs focus:border-blue-900 focus:outline-hidden"
+              >
+                <option value="all">Semua Status</option>
+                <option value="terbuka">Terbuka</option>
+                <option value="penuh">Penuh</option>
+                <option value="selesai">Selesai</option>
               </select>
             </div>
 
@@ -1344,21 +1674,82 @@ export const AdminContent: React.FC<AdminContentProps> = ({ mode, data, onRefres
             ) : (
               filteredEvents.map((ev) => {
                 const totalParticipants = ev.registeredUserIds.length + ev.registeredGuests.length;
+                const safeMeetingHref = ev.meetingLink ? safeHrefUrl(ev.meetingLink) : '';
                 return (
-                  <div key={ev.id} className="rounded-xl border border-slate-200 bg-white p-5">
+                  <div
+                    key={ev.id}
+                    className={`rounded-xl border bg-white p-5 ${
+                      editingEventId === ev.id ? 'border-blue-900 ring-1 ring-blue-900/15' : 'border-slate-200'
+                    }`}
+                  >
                     <div className="flex items-start justify-between gap-4">
-                      <div>
-                        <p className="text-xs font-semibold text-blue-900">
-                          {ev.category} · <span className="font-mono">{ev.date}</span> ·{' '}
-                          <span className="uppercase">{ev.status}</span>
-                        </p>
-                        <h3 className="mt-1 text-sm font-bold text-slate-900">{ev.title}</h3>
-                        <p className="mt-0.5 text-xs text-slate-500">
-                          {ev.time} · {ev.location} · Peserta:{' '}
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold">
+                          <span className="rounded border border-blue-200 bg-blue-50 px-2 py-0.5 text-blue-900">
+                            {ev.category}
+                          </span>
+                          <span className="rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-slate-700">
+                            {ev.mode || 'Tatap Muka'}
+                          </span>
+                          <span
+                            className={`rounded border px-2 py-0.5 uppercase ${
+                              ev.status === 'terbuka'
+                                ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                                : ev.status === 'penuh'
+                                  ? 'border-amber-200 bg-amber-50 text-amber-800'
+                                  : 'border-slate-200 bg-slate-100 text-slate-600'
+                            }`}
+                          >
+                            {ev.status}
+                          </span>
+                          <span className="font-mono text-slate-500">{ev.date}</span>
+                        </div>
+                        <h3 className="mt-2 text-sm font-bold text-slate-900">{ev.title}</h3>
+                        <p className="mt-1 text-xs text-slate-600">
+                          {ev.time} · {ev.location} · Kuota:{' '}
                           <span className="font-mono font-semibold tabular-nums text-slate-800">
                             {totalParticipants}/{ev.quota}
                           </span>
                         </p>
+                        {(ev.targetScope || ev.organizer || ev.speaker || ev.registrationDeadline) && (
+                          <p className="mt-1 text-[11px] text-slate-500">
+                            {[
+                              ev.targetScope ? `Sasaran: ${ev.targetScope}` : '',
+                              ev.organizer ? `PJ: ${ev.organizer}` : '',
+                              ev.speaker ? `Narasumber: ${ev.speaker}` : '',
+                              ev.registrationDeadline ? `Batas Daftar: ${ev.registrationDeadline}` : '',
+                            ]
+                              .filter(Boolean)
+                              .join(' · ')}
+                          </p>
+                        )}
+                        <p className="mt-2 text-xs text-slate-600 leading-relaxed">{ev.description}</p>
+                        {ev.agendaPoints && ev.agendaPoints.length > 0 && (
+                          <ul className="mt-2 list-disc space-y-0.5 pl-4 text-[11px] text-slate-600">
+                            {ev.agendaPoints.slice(0, 4).map((pt, idx) => (
+                              <li key={idx}>{pt}</li>
+                            ))}
+                            {ev.agendaPoints.length > 4 && (
+                              <li className="text-slate-400">+{ev.agendaPoints.length - 4} poin susunan acara lainnya</li>
+                            )}
+                          </ul>
+                        )}
+                        {(ev.notes || safeMeetingHref) && (
+                          <div className="mt-2 flex flex-wrap items-center gap-3 text-[11px]">
+                            {safeMeetingHref && (
+                              <a
+                                href={safeMeetingHref}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 font-semibold text-blue-900 hover:underline"
+                              >
+                                <Link2 className="h-3 w-3" />
+                                Tautan Rapat Online
+                              </a>
+                            )}
+                            {ev.notes && <span className="text-slate-500">Catatan: {ev.notes}</span>}
+                          </div>
+                        )}
                       </div>
                       <div className="flex shrink-0 items-center gap-1.5">
                         <button
@@ -4470,11 +4861,37 @@ export const AdminContent: React.FC<AdminContentProps> = ({ mode, data, onRefres
   }
 
   // PENGUMUMAN
+  const buildSuggestedAnnLetterNo = () => {
+    const now = new Date();
+    const year = now.getFullYear();
+    const month = String(now.getMonth() + 1).padStart(2, '0');
+    const existing = new Set(
+      data.announcements.map((a) => (a.letterNumber || '').toUpperCase()).filter(Boolean)
+    );
+    let seq = 1;
+    let candidate = `ED-SPM/${year}/${month}/${String(seq).padStart(3, '0')}`;
+    while (existing.has(candidate.toUpperCase())) {
+      seq += 1;
+      candidate = `ED-SPM/${year}/${month}/${String(seq).padStart(3, '0')}`;
+    }
+    return candidate;
+  };
+
   const resetAnnForm = () => {
     setEditingAnnId(null);
     setAnnTitle('');
     setAnnContent('');
     setAnnPriority('penting');
+    setAnnCategory('Umum');
+    setAnnLetterNumber('');
+    setAnnTargetAudience('Seluruh Anggota & Karyawan');
+    setAnnIssuerName('Pengurus Inti SPM Farmasi');
+    setAnnValidUntil('');
+    setAnnSummary('');
+    setAnnAttachmentLabel('');
+    setAnnAttachmentUrl('');
+    setAnnActive(true);
+    setAnnNotifyOnUpdate(false);
   };
 
   const startEditAnn = (a: (typeof data.announcements)[number]) => {
@@ -4482,17 +4899,41 @@ export const AdminContent: React.FC<AdminContentProps> = ({ mode, data, onRefres
     setAnnTitle(a.title);
     setAnnContent(a.content);
     setAnnPriority(a.priority);
+    setAnnCategory(a.category || 'Umum');
+    setAnnLetterNumber(a.letterNumber || '');
+    setAnnTargetAudience(a.targetAudience || 'Seluruh Anggota & Karyawan');
+    setAnnIssuerName(a.issuerName || 'Pengurus Inti SPM Farmasi');
+    setAnnValidUntil(a.validUntil || '');
+    setAnnSummary(a.summary || '');
+    setAnnAttachmentLabel(a.attachmentLabel || '');
+    setAnnAttachmentUrl(a.attachmentUrl || '');
+    setAnnActive(a.active);
+    setAnnNotifyOnUpdate(false);
   };
 
   const handleSubmitAnnouncement = async (e: React.FormEvent) => {
     e.preventDefault();
+    const basePayload = {
+      title: annTitle.trim(),
+      content: annContent.trim(),
+      priority: annPriority,
+      category: annCategory,
+      letterNumber: annLetterNumber.trim() || undefined,
+      targetAudience: annTargetAudience.trim() || undefined,
+      issuerName: annIssuerName.trim() || undefined,
+      validUntil: annValidUntil.trim() || undefined,
+      summary: annSummary.trim() || undefined,
+      attachmentLabel: annAttachmentLabel.trim() || undefined,
+      attachmentUrl: annAttachmentUrl.trim() || undefined,
+    };
+
     if (editingAnnId) {
       await runAction(
         async () => {
           await api.adminUpdateAnnouncement(editingAnnId, {
-            title: annTitle,
-            content: annContent,
-            priority: annPriority,
+            ...basePayload,
+            active: annActive,
+            notifyMembers: annNotifyOnUpdate,
           });
           resetAnnForm();
         },
@@ -4502,7 +4943,7 @@ export const AdminContent: React.FC<AdminContentProps> = ({ mode, data, onRefres
     } else {
       await runAction(
         async () => {
-          await api.adminCreateAnnouncement({ title: annTitle, content: annContent, priority: annPriority });
+          await api.adminCreateAnnouncement(basePayload);
           resetAnnForm();
         },
         'Pengumuman resmi berhasil diterbitkan & notifikasi dikirim ke seluruh anggota.',
@@ -4514,9 +4955,17 @@ export const AdminContent: React.FC<AdminContentProps> = ({ mode, data, onRefres
   const filteredAnnouncements = data.announcements.filter((a) => {
     if (annStatusFilter === 'active' && !a.active) return false;
     if (annStatusFilter === 'archived' && a.active) return false;
+    if (annPriorityFilter !== 'all' && a.priority !== annPriorityFilter) return false;
     if (annSearch.trim()) {
       const q = annSearch.trim().toLowerCase();
-      if (!a.title.toLowerCase().includes(q) && !a.content.toLowerCase().includes(q)) return false;
+      const hit =
+        a.title.toLowerCase().includes(q) ||
+        a.content.toLowerCase().includes(q) ||
+        (a.letterNumber || '').toLowerCase().includes(q) ||
+        (a.category || '').toLowerCase().includes(q) ||
+        (a.targetAudience || '').toLowerCase().includes(q) ||
+        (a.issuerName || '').toLowerCase().includes(q);
+      if (!hit) return false;
     }
     return true;
   });
@@ -4525,53 +4974,289 @@ export const AdminContent: React.FC<AdminContentProps> = ({ mode, data, onRefres
     <div className="space-y-6">
       <div>
         <h1 className="text-xl font-bold text-slate-900">Manajemen Pengumuman Resmi</h1>
-        <p className="text-sm text-slate-500">Pengumuman aktif akan tampil di Beranda Publik dan mengirimkan notifikasi ke seluruh anggota.</p>
+        <p className="text-sm text-slate-500">
+          Kelola surat edaran, kategori pengumuman, masa berlaku, sasaran penerima, lampiran, dan notifikasi portal anggota.
+        </p>
       </div>
       {feedbackBanner}
 
       <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">
-        <form onSubmit={handleSubmitAnnouncement} className="lg:col-span-5 space-y-3 rounded-xl border border-slate-200 bg-white p-6 self-start">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="text-base font-bold text-slate-900">
-              {editingAnnId ? 'Ubah Pengumuman Resmi' : 'Buat Pengumuman Baru'}
-            </h2>
+        <form onSubmit={handleSubmitAnnouncement} className="lg:col-span-5 space-y-4 rounded-xl border border-slate-200 bg-white p-6 self-start">
+          <div className="flex items-start justify-between gap-2 border-b border-slate-100 pb-3">
+            <div>
+              <h2 className="text-base font-bold text-slate-900">
+                {editingAnnId ? 'Ubah Pengumuman Resmi' : 'Buat Pengumuman Baru'}
+              </h2>
+              <p className="text-[11px] text-slate-500">
+                {editingAnnId
+                  ? 'Perbarui isi, nomor edaran, sasaran penerima, atau masa berlaku.'
+                  : 'Lengkapi nomor edaran, kategori, target penerima, ringkasan, dan lampiran.'}
+              </p>
+            </div>
             {editingAnnId && (
               <button
                 type="button"
                 onClick={resetAnnForm}
-                className="text-xs font-semibold text-slate-500 hover:text-slate-800"
+                className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-600 hover:bg-slate-50"
               >
-                Batal Ubah
+                <X className="h-3.5 w-3.5" />
+                Batal
               </button>
             )}
           </div>
-          <input type="text" required value={annTitle} onChange={(e) => setAnnTitle(e.target.value)} placeholder="Judul Pengumuman" className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
-          <select value={annPriority} onChange={(e) => setAnnPriority(e.target.value as 'penting' | 'reguler')} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">
-            <option value="penting">Penting (Banner Beranda)</option>
-            <option value="reguler">Reguler</option>
-          </select>
-          <textarea rows={4} required value={annContent} onChange={(e) => setAnnContent(e.target.value)} placeholder="Isi pengumuman..." className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
-          <button type="submit" disabled={busy} className="w-full rounded-lg bg-blue-900 py-2.5 text-sm font-semibold text-white hover:bg-blue-950 disabled:opacity-50">
-            {editingAnnId ? 'Simpan Perubahan' : 'Terbitkan Pengumuman'}
+
+          <div className="space-y-3 rounded-lg border border-slate-200 bg-slate-50/60 p-3.5">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+              1. Identitas &amp; Klasifikasi Edaran
+            </p>
+
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">
+                Judul Pengumuman <span className="text-red-600">*</span>
+              </label>
+              <input
+                type="text"
+                required
+                value={annTitle}
+                onChange={(e) => setAnnTitle(e.target.value)}
+                placeholder="Contoh: Pemberitahuan Penyesuaian Jadwal Shift & Tunjangan"
+                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs focus:border-blue-900 focus:outline-hidden"
+              />
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">Kategori Pengumuman</label>
+                <select
+                  value={annCategory}
+                  onChange={(e) => setAnnCategory(e.target.value as AnnouncementCategory)}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs focus:border-blue-900 focus:outline-hidden"
+                >
+                  {ANNOUNCEMENT_CATEGORIES.map((cat) => (
+                    <option key={cat} value={cat}>
+                      {cat}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">Tingkat Prioritas</label>
+                <select
+                  value={annPriority}
+                  onChange={(e) => setAnnPriority(e.target.value as 'penting' | 'reguler')}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs focus:border-blue-900 focus:outline-hidden"
+                >
+                  <option value="penting">Penting (Banner Beranda)</option>
+                  <option value="reguler">Reguler</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <div className="mb-1 flex items-center justify-between gap-1">
+                  <label className="text-xs font-semibold text-slate-700">Nomor Surat / Edaran</label>
+                  <button
+                    type="button"
+                    onClick={() => setAnnLetterNumber(buildSuggestedAnnLetterNo())}
+                    className="text-[10px] font-semibold text-blue-900 hover:underline"
+                  >
+                    Otomatis
+                  </button>
+                </div>
+                <input
+                  type="text"
+                  value={annLetterNumber}
+                  onChange={(e) => setAnnLetterNumber(e.target.value)}
+                  placeholder={buildSuggestedAnnLetterNo()}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-xs focus:border-blue-900 focus:outline-hidden"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  Berlaku Hingga (Opsional)
+                </label>
+                <input
+                  type="date"
+                  value={annValidUntil}
+                  onChange={(e) => setAnnValidUntil(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs focus:border-blue-900 focus:outline-hidden"
+                />
+              </div>
+            </div>
+          </div>
+
+          <div className="space-y-3 rounded-lg border border-slate-200 bg-slate-50/60 p-3.5">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+              2. Sasaran Penerima &amp; Penerbit
+            </p>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">Sasaran Penerima</label>
+                <select
+                  value={
+                    [
+                      'Seluruh Anggota & Karyawan',
+                      'Pengurus & Koordinator Unit',
+                      'Anggota Aktif & Tim Advokasi',
+                      ...data.departments.filter((d) => d.active).map((d) => `Unit ${d.name}`),
+                    ].includes(annTargetAudience)
+                      ? annTargetAudience
+                      : 'Seluruh Anggota & Karyawan'
+                  }
+                  onChange={(e) => setAnnTargetAudience(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs focus:border-blue-900 focus:outline-hidden"
+                >
+                  <option value="Seluruh Anggota & Karyawan">Seluruh Anggota &amp; Karyawan</option>
+                  <option value="Pengurus & Koordinator Unit">Pengurus &amp; Koordinator Unit</option>
+                  <option value="Anggota Aktif & Tim Advokasi">Anggota Aktif &amp; Tim Advokasi</option>
+                  {data.departments
+                    .filter((d) => d.active)
+                    .map((d) => (
+                      <option key={d.id} value={`Unit ${d.name}`}>
+                        Unit {d.name}
+                      </option>
+                    ))}
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">Diterbitkan Oleh</label>
+                <input
+                  type="text"
+                  value={annIssuerName}
+                  onChange={(e) => setAnnIssuerName(e.target.value)}
+                  placeholder="Ketua & Sekretaris Umum SPM"
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs focus:border-blue-900 focus:outline-hidden"
+                />
+              </div>
+            </div>
+
+            {editingAnnId && (
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={annActive}
+                    onChange={(e) => setAnnActive(e.target.checked)}
+                    className="rounded border-slate-300"
+                  />
+                  Tampilkan Aktif di Beranda &amp; Portal
+                </label>
+                <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={annNotifyOnUpdate}
+                    onChange={(e) => setAnnNotifyOnUpdate(e.target.checked)}
+                    className="rounded border-slate-300"
+                  />
+                  Kirim Notifikasi Pembaruan
+                </label>
+              </div>
+            )}
+          </div>
+
+          <div className="space-y-3 rounded-lg border border-slate-200 bg-slate-50/60 p-3.5">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+              3. Isi Pengumuman &amp; Tautan Lampiran
+            </p>
+
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">
+                Ringkasan Singkat Notifikasi (Opsional)
+              </label>
+              <input
+                type="text"
+                value={annSummary}
+                onChange={(e) => setAnnSummary(e.target.value)}
+                placeholder="Ringkasan 1 kalimat untuk pratinjau banner & notifikasi anggota..."
+                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs focus:border-blue-900 focus:outline-hidden"
+              />
+            </div>
+
+            <div>
+              <div className="mb-1 flex items-center justify-between">
+                <label className="text-xs font-semibold text-slate-700">
+                  Isi Lengkap Pengumuman <span className="text-red-600">*</span>
+                </label>
+                <span className="font-mono text-[10px] text-slate-400">{annContent.length} karakter</span>
+              </div>
+              <textarea
+                rows={4}
+                required
+                value={annContent}
+                onChange={(e) => setAnnContent(e.target.value)}
+                placeholder="Tuliskan pokok surat edaran, ketentuan, dan imbauan resmi kepada anggota..."
+                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs focus:border-blue-900 focus:outline-hidden"
+              />
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  Label Lampiran (Opsional)
+                </label>
+                <input
+                  type="text"
+                  value={annAttachmentLabel}
+                  onChange={(e) => setAnnAttachmentLabel(e.target.value)}
+                  placeholder="Unduh Surat Edaran PDF"
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs focus:border-blue-900 focus:outline-hidden"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  Tautan Dokumen (Opsional)
+                </label>
+                <input
+                  type="text"
+                  value={annAttachmentUrl}
+                  onChange={(e) => setAnnAttachmentUrl(e.target.value)}
+                  placeholder="https://... atau /dokumen/..."
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs focus:border-blue-900 focus:outline-hidden"
+                />
+              </div>
+            </div>
+          </div>
+
+          <button
+            type="submit"
+            disabled={busy}
+            className="w-full rounded-lg bg-blue-900 py-2.5 text-xs font-semibold text-white hover:bg-blue-950 disabled:opacity-50"
+          >
+            {busy
+              ? 'Menyimpan...'
+              : editingAnnId
+                ? 'Simpan Perubahan Pengumuman'
+                : 'Terbitkan Pengumuman & Kirim Notifikasi'}
           </button>
         </form>
 
         <div className="lg:col-span-7 space-y-3">
           <div className="grid grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-white p-3.5 sm:grid-cols-12 sm:items-center">
-            <div className="relative sm:col-span-7">
+            <div className="relative sm:col-span-5">
               <Search className="pointer-events-none absolute top-2.5 left-3 h-4 w-4 text-slate-400" />
               <input
                 type="text"
                 value={annSearch}
                 onChange={(e) => setAnnSearch(e.target.value)}
-                placeholder="Cari judul atau isi pengumuman..."
+                placeholder="Cari nomor surat, judul, atau isi..."
                 className="w-full rounded-lg border border-slate-300 py-1.5 pr-3 pl-9 text-xs focus:border-blue-900 focus:outline-hidden"
               />
             </div>
             <select
+              value={annPriorityFilter}
+              onChange={(e) => setAnnPriorityFilter(e.target.value as 'all' | 'penting' | 'reguler')}
+              className="sm:col-span-3 rounded-lg border border-slate-300 px-3 py-1.5 text-xs focus:border-blue-900 focus:outline-hidden"
+            >
+              <option value="all">Semua Prioritas</option>
+              <option value="penting">Penting</option>
+              <option value="reguler">Reguler</option>
+            </select>
+            <select
               value={annStatusFilter}
               onChange={(e) => setAnnStatusFilter(e.target.value as 'all' | 'active' | 'archived')}
-              className="sm:col-span-5 rounded-lg border border-slate-300 px-3 py-1.5 text-xs focus:border-blue-900 focus:outline-hidden"
+              className="sm:col-span-4 rounded-lg border border-slate-300 px-3 py-1.5 text-xs focus:border-blue-900 focus:outline-hidden"
             >
               <option value="all">Semua Status ({data.announcements.length})</option>
               <option value="active">Aktif</option>
@@ -4584,79 +5269,132 @@ export const AdminContent: React.FC<AdminContentProps> = ({ mode, data, onRefres
               Tidak ada pengumuman yang sesuai dengan filter.
             </div>
           ) : (
-            filteredAnnouncements.map((a) => (
-              <div key={a.id} className="flex items-start justify-between gap-4 rounded-xl border border-slate-200 bg-white p-5">
-                <div>
-                  <p className="text-xs font-semibold text-blue-900 uppercase">
-                    {a.priority} · {a.publishedAt} · {a.active ? 'Aktif' : 'Diarsipkan'}
-                  </p>
-                  <h3 className="mt-1 text-sm font-bold text-slate-900">{a.title}</h3>
-                  <p className="mt-1 text-xs text-slate-600">{a.content}</p>
-                </div>
-                <div className="flex shrink-0 items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => startEditAnn(a)}
-                    title="Ubah Pengumuman"
-                    className="rounded border border-slate-200 p-1.5 text-slate-700 hover:bg-slate-50"
-                  >
-                    <Pencil className="h-3.5 w-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() =>
-                      runAction(
-                        () => api.adminToggleAnnouncement(a.id, !a.active).then(() => undefined),
-                        `Status pengumuman "${a.title}" diperbarui.`,
-                        'Gagal mengubah status pengumuman.'
-                      )
-                    }
-                    className="rounded border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-                  >
-                    {a.active ? 'Arsipkan' : 'Aktifkan'}
-                  </button>
-                  {confirmDeleteAnnId === a.id ? (
-                    <div className="inline-flex items-center gap-1">
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() =>
-                          runAction(
-                            async () => {
-                              await api.adminDeleteAnnouncement(a.id);
-                              setConfirmDeleteAnnId(null);
-                              if (editingAnnId === a.id) resetAnnForm();
-                            },
-                            `Pengumuman "${a.title}" berhasil dihapus.`,
-                            'Gagal menghapus pengumuman.'
-                          )
-                        }
-                        className="rounded bg-red-600 px-2 py-1 text-[11px] font-semibold text-white hover:bg-red-700 disabled:opacity-50"
+            filteredAnnouncements.map((a) => {
+              const safeAttHref = a.attachmentUrl ? safeHrefUrl(a.attachmentUrl) : '';
+              return (
+                <div
+                  key={a.id}
+                  className={`flex items-start justify-between gap-4 rounded-xl border bg-white p-5 ${
+                    editingAnnId === a.id ? 'border-blue-900 ring-1 ring-blue-900/15' : 'border-slate-200'
+                  }`}
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold">
+                      <span
+                        className={`rounded border px-2 py-0.5 uppercase ${
+                          a.priority === 'penting'
+                            ? 'border-amber-200 bg-amber-50 text-amber-800'
+                            : 'border-blue-200 bg-blue-50 text-blue-900'
+                        }`}
                       >
-                        Yakin
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setConfirmDeleteAnnId(null)}
-                        className="rounded border border-slate-200 px-2 py-1 text-[11px] font-medium text-slate-600"
+                        {a.priority}
+                      </span>
+                      {a.category && (
+                        <span className="rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-slate-700">
+                          {a.category}
+                        </span>
+                      )}
+                      {a.letterNumber && (
+                        <span className="font-mono text-blue-900">{a.letterNumber}</span>
+                      )}
+                      <span className="font-mono text-slate-400">· {a.publishedAt}</span>
+                      <span
+                        className={`rounded border px-2 py-0.5 ${
+                          a.active
+                            ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                            : 'border-slate-200 bg-slate-100 text-slate-600'
+                        }`}
                       >
-                        Batal
-                      </button>
+                        {a.active ? 'Aktif' : 'Diarsipkan'}
+                      </span>
                     </div>
-                  ) : (
+                    <h3 className="mt-2 text-sm font-bold text-slate-900">{a.title}</h3>
+                    {a.summary && <p className="mt-1 text-xs font-medium text-slate-700">{a.summary}</p>}
+                    <p className="mt-1 text-xs text-slate-600 leading-relaxed">{a.content}</p>
+                    {(a.targetAudience || a.issuerName || a.validUntil || safeAttHref) && (
+                      <div className="mt-2 flex flex-wrap items-center gap-3 text-[11px] text-slate-500">
+                        {a.targetAudience && <span>Sasaran: {a.targetAudience}</span>}
+                        {a.issuerName && <span>Penerbit: {a.issuerName}</span>}
+                        {a.validUntil && <span>Berlaku s.d. {a.validUntil}</span>}
+                        {safeAttHref && (
+                          <a
+                            href={safeAttHref}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 font-semibold text-blue-900 hover:underline"
+                          >
+                            <Paperclip className="h-3 w-3" />
+                            {a.attachmentLabel || 'Lihat Lampiran'}
+                          </a>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1.5">
                     <button
                       type="button"
-                      onClick={() => setConfirmDeleteAnnId(a.id)}
-                      title="Hapus Pengumuman"
-                      className="rounded border border-red-200 p-1.5 text-red-700 hover:bg-red-50"
+                      onClick={() => startEditAnn(a)}
+                      title="Ubah Pengumuman"
+                      className="rounded border border-slate-200 p-1.5 text-slate-700 hover:bg-slate-50"
                     >
-                      <Trash2 className="h-3.5 w-3.5" />
+                      <Pencil className="h-3.5 w-3.5" />
                     </button>
-                  )}
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() =>
+                        runAction(
+                          () => api.adminToggleAnnouncement(a.id, !a.active).then(() => undefined),
+                          `Status pengumuman "${a.title}" diperbarui.`,
+                          'Gagal mengubah status pengumuman.'
+                        )
+                      }
+                      className="rounded border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                    >
+                      {a.active ? 'Arsipkan' : 'Aktifkan'}
+                    </button>
+                    {confirmDeleteAnnId === a.id ? (
+                      <div className="inline-flex items-center gap-1">
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() =>
+                            runAction(
+                              async () => {
+                                await api.adminDeleteAnnouncement(a.id);
+                                setConfirmDeleteAnnId(null);
+                                if (editingAnnId === a.id) resetAnnForm();
+                              },
+                              `Pengumuman "${a.title}" berhasil dihapus.`,
+                              'Gagal menghapus pengumuman.'
+                            )
+                          }
+                          className="rounded bg-red-600 px-2 py-1 text-[11px] font-semibold text-white hover:bg-red-700 disabled:opacity-50"
+                        >
+                          Yakin
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteAnnId(null)}
+                          className="rounded border border-slate-200 px-2 py-1 text-[11px] font-medium text-slate-600"
+                        >
+                          Batal
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteAnnId(a.id)}
+                        title="Hapus Pengumuman"
+                        className="rounded border border-red-200 p-1.5 text-red-700 hover:bg-red-50"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
                 </div>
-              </div>
-            ))
+              );
+            })
           )}
         </div>
       </div>

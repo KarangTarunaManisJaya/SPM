@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Plus, Edit3, Power, Search, Trash2 } from 'lucide-react';
 import { AdminOverviewResponse, api } from '../../lib/api';
 import { Department } from '../../types/spm';
@@ -18,7 +18,6 @@ export const AdminDepartments: React.FC<AdminDepartmentsProps> = ({ data, onRefr
   const [coordinatorName, setCoordinatorName] = useState('');
   const [coordinatorPhone, setCoordinatorPhone] = useState('');
   const [representativeName, setRepresentativeName] = useState('');
-  const [baseMemberCount, setBaseMemberCount] = useState(15);
   const [description, setDescription] = useState('');
   const [laborIssuesSummary, setLaborIssuesSummary] = useState('');
   const [workProgramsText, setWorkProgramsText] = useState('');
@@ -32,6 +31,29 @@ export const AdminDepartments: React.FC<AdminDepartmentsProps> = ({ data, onRefr
   const [errorMsg, setErrorMsg] = useState('');
   const [noticeMsg, setNoticeMsg] = useState('');
 
+  // Hitung jumlah anggota secara real-time dari data Manajemen Anggota (data.users)
+  const memberStatsByDeptId = useMemo(() => {
+    const map = new Map<string, { total: number; active: number }>();
+    for (const u of data.users || []) {
+      const isHiddenSuperAdmin =
+        u.id === 'usr-superadmin' ||
+        u.username?.toLowerCase() === 'administrator' ||
+        u.memberId?.toUpperCase() === 'SPM-ADM-0000' ||
+        u.email?.toLowerCase() === 'administrator@spmfarmasi.or.id';
+      if (isHiddenSuperAdmin || !u.departmentId) continue;
+      const current = map.get(u.departmentId) || { total: 0, active: 0 };
+      current.total += 1;
+      if (u.status === 'aktif') {
+        current.active += 1;
+      }
+      map.set(u.departmentId, current);
+    }
+    return map;
+  }, [data.users]);
+
+  const getDeptMemberStats = (deptId: string) =>
+    memberStatsByDeptId.get(deptId) || { total: 0, active: 0 };
+
   const openCreate = () => {
     setErrorMsg('');
     setNoticeMsg('');
@@ -44,7 +66,6 @@ export const AdminDepartments: React.FC<AdminDepartmentsProps> = ({ data, onRefr
     setCoordinatorName('');
     setCoordinatorPhone('');
     setRepresentativeName('');
-    setBaseMemberCount(15);
     setDescription('');
     setLaborIssuesSummary('');
     setWorkProgramsText('');
@@ -62,7 +83,6 @@ export const AdminDepartments: React.FC<AdminDepartmentsProps> = ({ data, onRefr
     setCoordinatorName(dept.coordinatorName);
     setCoordinatorPhone(dept.coordinatorPhone);
     setRepresentativeName(dept.representativeName);
-    setBaseMemberCount(dept.baseMemberCount);
     setDescription(dept.description);
     setLaborIssuesSummary(dept.laborIssuesSummary);
     setWorkProgramsText((dept.workPrograms || []).join('\n'));
@@ -87,13 +107,14 @@ export const AdminDepartments: React.FC<AdminDepartmentsProps> = ({ data, onRefr
           coordinatorName,
           coordinatorPhone,
           representativeName,
-          baseMemberCount,
+          baseMemberCount: 0,
           description,
           laborIssuesSummary,
           workPrograms,
         });
         setNoticeMsg('Departemen baru berhasil ditambahkan.');
       } else if (editing) {
+        const liveCount = getDeptMemberStats(editing.id).total;
         await api.adminUpdateDepartment(editing.id, {
           code,
           name,
@@ -101,7 +122,7 @@ export const AdminDepartments: React.FC<AdminDepartmentsProps> = ({ data, onRefr
           coordinatorName,
           coordinatorPhone,
           representativeName,
-          baseMemberCount,
+          baseMemberCount: liveCount,
           description,
           laborIssuesSummary,
           workPrograms,
@@ -164,6 +185,11 @@ export const AdminDepartments: React.FC<AdminDepartmentsProps> = ({ data, onRefr
     }
     return true;
   });
+
+  const filteredTotalMembers = filteredDepartments.reduce(
+    (sum, dept) => sum + getDeptMemberStats(dept.id).total,
+    0
+  );
 
   return (
     <div className="space-y-6">
@@ -268,14 +294,13 @@ export const AdminDepartments: React.FC<AdminDepartmentsProps> = ({ data, onRefr
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-slate-700">Jumlah Anggota</label>
-              <input
-                type="number"
-                min={0}
-                value={baseMemberCount}
-                onChange={(e) => setBaseMemberCount(Number(e.target.value))}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm focus:border-blue-900 focus:outline-hidden"
-              />
+              <label className="mb-1 block text-xs font-medium text-slate-700">Jumlah Anggota (Otomatis)</label>
+              <div className="flex h-[38px] items-center justify-between rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs text-slate-600">
+                <span className="font-mono text-sm font-semibold text-slate-900 tabular-nums">
+                  {editing ? getDeptMemberStats(editing.id).total : 0}
+                </span>
+                <span className="text-[11px] text-slate-500">Sync Manajemen Anggota</span>
+              </div>
             </div>
           </div>
 
@@ -379,7 +404,13 @@ export const AdminDepartments: React.FC<AdminDepartmentsProps> = ({ data, onRefr
                 <th className="px-4 py-3">Kode</th>
                 <th className="px-4 py-3">Departemen</th>
                 <th className="px-4 py-3">Koordinator & Perwakilan</th>
-                <th className="px-4 py-3 text-right">Anggota</th>
+                <th
+                  className="px-4 py-3 text-right whitespace-nowrap"
+                  title="Dihitung otomatis secara real-time dari data Manajemen Anggota"
+                >
+                  <div>Anggota</div>
+                  <div className="text-[10px] font-normal text-slate-400">Real-time · {filteredTotalMembers.toLocaleString('id-ID')}</div>
+                </th>
                 <th className="px-4 py-3">Status</th>
                 <th className="px-4 py-3 text-right">Aksi</th>
               </tr>
@@ -394,6 +425,8 @@ export const AdminDepartments: React.FC<AdminDepartmentsProps> = ({ data, onRefr
               ) : (
                 filteredDepartments.map((dept) => {
                   const isConfirmingDelete = confirmDeleteDeptId === dept.id;
+                  const memberStats = getDeptMemberStats(dept.id);
+                  const nonActiveCount = memberStats.total - memberStats.active;
                   return (
                     <tr key={dept.id} className={!dept.active ? 'bg-slate-50/70 opacity-75' : ''}>
                       <td className="px-4 py-3 font-mono text-xs font-semibold text-blue-900">{dept.code}</td>
@@ -408,8 +441,15 @@ export const AdminDepartments: React.FC<AdminDepartmentsProps> = ({ data, onRefr
                         <p className="font-medium text-slate-800">{dept.coordinatorName}</p>
                         <p className="text-slate-500">Wakil: {dept.representativeName || '-'}</p>
                       </td>
-                      <td className="px-4 py-3 text-right font-mono font-semibold text-slate-900 tabular-nums">
-                        {dept.baseMemberCount}
+                      <td className="px-4 py-3 text-right">
+                        <div className="font-mono font-semibold text-slate-900 tabular-nums">
+                          {memberStats.total.toLocaleString('id-ID')}
+                        </div>
+                        {memberStats.total > 0 && nonActiveCount > 0 && (
+                          <div className="text-[11px] text-slate-500 tabular-nums">
+                            {memberStats.active} aktif
+                          </div>
+                        )}
                       </td>
                       <td className="px-4 py-3 text-xs font-semibold">
                         <span className={dept.active ? 'text-emerald-700' : 'text-slate-500'}>

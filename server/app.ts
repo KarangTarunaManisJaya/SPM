@@ -19,8 +19,10 @@ import {
 import { askSpmAssistant, ChatTurn } from './geminiAssistant.js';
 import { computeKtaCertificateCode, parseKtaQrPayload } from '../src/lib/ktaCert.js';
 import {
+  AnnouncementCategory,
   Department,
   EventCategory,
+  EventExecutionMode,
   MediaAsset,
   NewsArticle,
   NewsAttachment,
@@ -71,6 +73,70 @@ function currentDuesPeriod(): string {
   return `${INDONESIAN_MONTHS[now.getMonth()]} ${now.getFullYear()}`;
 }
 
+function syncDuesRecordWithFinance(
+  db: SpmDatabase,
+  record: SpmDatabase['dues'][number],
+  actorName: string
+): boolean {
+  const linkedId = `fin-dues-${record.id}`;
+  const existingIdx = db.financeEntries.findIndex((f) => f.id === linkedId);
+  if (record.status === 'Lunas') {
+    const nextEntry = {
+      id: linkedId,
+      date: record.paidAt || todayIso(),
+      type: 'pemasukan' as const,
+      category: 'Iuran Anggota',
+      description: `Iuran lunas ${record.memberName} (${record.period}) · ${record.method}`,
+      amount: record.amount,
+      recordedBy: actorName || 'Sistem Iuran SPM',
+      paymentMethod:
+        record.method === 'Potong Gaji (Payroll)'
+          ? ('Potong Gaji (Payroll)' as const)
+          : ('Transfer Bank' as const),
+      referenceNo: `IURAN-${record.id.slice(-6).toUpperCase()}`,
+      counterparty: record.memberName,
+    };
+    if (existingIdx !== -1) {
+      const prev = db.financeEntries[existingIdx];
+      if (
+        prev.date === nextEntry.date &&
+        prev.amount === nextEntry.amount &&
+        prev.description === nextEntry.description &&
+        prev.paymentMethod === nextEntry.paymentMethod &&
+        prev.referenceNo === nextEntry.referenceNo &&
+        prev.counterparty === nextEntry.counterparty
+      ) {
+        return false;
+      }
+      db.financeEntries[existingIdx] = nextEntry;
+    } else {
+      db.financeEntries.unshift(nextEntry);
+    }
+    return true;
+  }
+  if (existingIdx !== -1) {
+    db.financeEntries.splice(existingIdx, 1);
+    return true;
+  }
+  return false;
+}
+
+function reconcileActiveMemberDuesWithFinance(db: SpmDatabase, actorName: string): boolean {
+  const visibleUserIds = new Set(
+    db.users.filter((u) => !isHiddenSuperAdmin(u)).map((u) => u.id)
+  );
+  let changed = false;
+  for (const record of db.dues) {
+    if (!visibleUserIds.has(record.userId)) continue;
+    if (record.status === 'Lunas') {
+      if (syncDuesRecordWithFinance(db, record, actorName)) {
+        changed = true;
+      }
+    }
+  }
+  return changed;
+}
+
 function generateNextMemberId(users: UserAccount[]): string {
   let maxNum = 600;
   for (const u of users) {
@@ -108,6 +174,7 @@ function sanitizePublicEvent(
   if (includeStaffDetails) return evt;
   return {
     ...evt,
+    ...(viewerUserId ? {} : { meetingLink: undefined }),
     registeredUserIds: (evt.registeredUserIds || []).map((id, i) =>
       viewerUserId && id === viewerUserId ? id : `member-${i}`
     ),
@@ -911,10 +978,16 @@ export function createApiApp(): Express {
         db.settings.guestAllowedPages || ['beranda', 'tentang', 'berita', 'kontak']
       );
 
-      const totalMembers = db.departments.reduce(
-        (acc, d) => acc + (d.active ? d.baseMemberCount : 0),
-        0
+      const visibleActiveUsers = db.users.filter(
+        (u) => !isHiddenSuperAdmin(u) && u.status === 'aktif'
       );
+      const liveCountByDeptId = new Map<string, number>();
+      for (const u of visibleActiveUsers) {
+        if (!u.departmentId) continue;
+        liveCountByDeptId.set(u.departmentId, (liveCountByDeptId.get(u.departmentId) || 0) + 1);
+      }
+
+      const totalMembers = visibleActiveUsers.length;
       const activeDeptCount = db.departments.filter((d) => d.active).length;
 
       res.json({
@@ -930,7 +1003,10 @@ export function createApiApp(): Express {
         officers: isAuthenticated || allowed.has('struktur') ? db.officers : [],
         departments:
           isAuthenticated || allowed.has('departemen')
-            ? db.departments
+            ? db.departments.map((d) => ({
+                ...d,
+                baseMemberCount: liveCountByDeptId.get(d.id) || 0,
+              }))
             : db.departments.map((d) => ({
                 id: d.id,
                 code: d.code,
@@ -2083,6 +2159,9 @@ export function createApiApp(): Express {
           .status(403)
           .json({ error: 'Akses ditolak. Fitur ini khusus Pengurus dan Administrator.' });
         return;
+      }
+      if (reconcileActiveMemberDuesWithFinance(db, staffUser.name)) {
+        await saveDb(db);
       }
       const viewerIsOwnerAdmin = isHiddenSuperAdmin(staffUser);
       const visibleUsers = db.users.filter((u) => !isHiddenSuperAdmin(u)).map(stripPassword);
@@ -3824,6 +3903,26 @@ export function createApiApp(): Express {
     'Dokumentasi Kegiatan',
   ];
 
+  const VALID_EVENT_MODES: EventExecutionMode[] = ['Tatap Muka', 'Online', 'Hybrid'];
+
+  function sanitizeWebLink(raw: unknown): string | undefined {
+    if (typeof raw !== 'string') return undefined;
+    const trimmed = raw.trim().slice(0, 1024);
+    if (!trimmed) return undefined;
+    if (trimmed.startsWith('/') && !trimmed.startsWith('//')) return trimmed;
+    if (/^https?:\/\//i.test(trimmed)) return trimmed;
+    return undefined;
+  }
+
+  function sanitizeAgendaPoints(raw: unknown): string[] | undefined {
+    if (!Array.isArray(raw)) return undefined;
+    const cleaned = raw
+      .map((item) => (typeof item === 'string' ? item.trim().slice(0, 200) : ''))
+      .filter(Boolean)
+      .slice(0, 20);
+    return cleaned.length > 0 ? cleaned : undefined;
+  }
+
   app.post(
     '/api/admin/events',
     requireStaff,
@@ -3845,8 +3944,31 @@ export function createApiApp(): Express {
       const safeCategory = VALID_EVENT_CATEGORIES.includes(rawCategory as EventCategory)
         ? (rawCategory as EventCategory)
         : 'Rapat Anggota';
+      const rawMode = typeof b.mode === 'string' ? b.mode.trim() : '';
+      const safeMode: EventExecutionMode = VALID_EVENT_MODES.includes(rawMode as EventExecutionMode)
+        ? (rawMode as EventExecutionMode)
+        : 'Tatap Muka';
+      const safeMeetingLink = sanitizeWebLink(b.meetingLink);
+      if (typeof b.meetingLink === 'string' && b.meetingLink.trim() && !safeMeetingLink) {
+        res.status(400).json({ error: 'Tautan rapat online harus diawali https:// atau http://.' });
+        return;
+      }
+      const rawRegDeadline = typeof b.registrationDeadline === 'string' ? b.registrationDeadline.trim() : '';
+      if (rawRegDeadline && !/^\d{4}-\d{2}-\d{2}$/.test(rawRegDeadline)) {
+        res.status(400).json({ error: 'Format batas pendaftaran harus YYYY-MM-DD.' });
+        return;
+      }
+      const safeOrganizer =
+        typeof b.organizer === 'string' && b.organizer.trim() ? b.organizer.trim().slice(0, 140) : undefined;
+      const safeSpeaker =
+        typeof b.speaker === 'string' && b.speaker.trim() ? b.speaker.trim().slice(0, 140) : undefined;
+      const safeTargetScope =
+        typeof b.targetScope === 'string' && b.targetScope.trim() ? b.targetScope.trim().slice(0, 140) : undefined;
+      const safeAgendaPoints = sanitizeAgendaPoints(b.agendaPoints);
+      const safeNotes =
+        typeof b.notes === 'string' && b.notes.trim() ? b.notes.trim().slice(0, 500) : undefined;
       const safeQuota = Math.max(1, Math.min(10000, Math.round(Number(b.quota) || 100)));
-      const evt = {
+      const evt: SpmDatabase['events'][number] = {
         id: uniqueId('evt'),
         title: cleanTitle,
         category: safeCategory,
@@ -3855,6 +3977,14 @@ export function createApiApp(): Express {
         location: (typeof b.location === 'string' && b.location.trim().slice(0, 140)) || 'Sekretariat SPM',
         description: typeof b.description === 'string' ? b.description.trim().slice(0, 3000) : '',
         quota: safeQuota,
+        mode: safeMode,
+        ...(safeMeetingLink ? { meetingLink: safeMeetingLink } : {}),
+        ...(safeOrganizer ? { organizer: safeOrganizer } : {}),
+        ...(safeSpeaker ? { speaker: safeSpeaker } : {}),
+        ...(safeTargetScope ? { targetScope: safeTargetScope } : {}),
+        ...(rawRegDeadline ? { registrationDeadline: rawRegDeadline } : {}),
+        ...(safeAgendaPoints ? { agendaPoints: safeAgendaPoints } : {}),
+        ...(safeNotes ? { notes: safeNotes } : {}),
         registeredUserIds: [],
         registeredGuests: [],
         status: 'terbuka' as const,
@@ -3910,6 +4040,51 @@ export function createApiApp(): Express {
       }
       if (b.description !== undefined && typeof b.description === 'string') {
         evt.description = b.description.trim().slice(0, 3000);
+      }
+      if (b.mode !== undefined) {
+        const rawMode = typeof b.mode === 'string' ? b.mode.trim() : '';
+        if (VALID_EVENT_MODES.includes(rawMode as EventExecutionMode)) {
+          evt.mode = rawMode as EventExecutionMode;
+        }
+      }
+      if (b.meetingLink !== undefined) {
+        if (typeof b.meetingLink === 'string' && b.meetingLink.trim()) {
+          const safeLink = sanitizeWebLink(b.meetingLink);
+          if (!safeLink) {
+            res.status(400).json({ error: 'Tautan rapat online harus diawali https:// atau http://.' });
+            return;
+          }
+          evt.meetingLink = safeLink;
+        } else {
+          evt.meetingLink = undefined;
+        }
+      }
+      if (b.organizer !== undefined) {
+        evt.organizer =
+          typeof b.organizer === 'string' && b.organizer.trim() ? b.organizer.trim().slice(0, 140) : undefined;
+      }
+      if (b.speaker !== undefined) {
+        evt.speaker =
+          typeof b.speaker === 'string' && b.speaker.trim() ? b.speaker.trim().slice(0, 140) : undefined;
+      }
+      if (b.targetScope !== undefined) {
+        evt.targetScope =
+          typeof b.targetScope === 'string' && b.targetScope.trim() ? b.targetScope.trim().slice(0, 140) : undefined;
+      }
+      if (b.registrationDeadline !== undefined) {
+        const rawDl = typeof b.registrationDeadline === 'string' ? b.registrationDeadline.trim() : '';
+        if (rawDl && !/^\d{4}-\d{2}-\d{2}$/.test(rawDl)) {
+          res.status(400).json({ error: 'Format batas pendaftaran harus YYYY-MM-DD.' });
+          return;
+        }
+        evt.registrationDeadline = rawDl || undefined;
+      }
+      if (b.agendaPoints !== undefined) {
+        evt.agendaPoints = sanitizeAgendaPoints(b.agendaPoints);
+      }
+      if (b.notes !== undefined) {
+        evt.notes =
+          typeof b.notes === 'string' && b.notes.trim() ? b.notes.trim().slice(0, 500) : undefined;
       }
       const totalRegistered = evt.registeredUserIds.length + evt.registeredGuests.length;
       if (b.quota !== undefined) {
@@ -4183,24 +4358,94 @@ export function createApiApp(): Express {
     })
   );
 
+  const VALID_ANNOUNCEMENT_CATEGORIES: AnnouncementCategory[] = [
+    'Umum',
+    'Perundingan & PKB',
+    'K3 & Operasional',
+    'Kesejahteraan & Iuran',
+    'Keanggotaan',
+    'Darurat / Penting',
+  ];
+
+  function buildAnnouncementLetterNo(db: SpmDatabase, dateStr: string): string {
+    const iso = /^\d{4}-\d{2}-\d{2}$/.test(dateStr) ? dateStr : todayIso();
+    const year = iso.slice(0, 4);
+    const month = iso.slice(5, 7);
+    const existing = new Set(
+      db.announcements.map((a) => (a.letterNumber || '').toUpperCase()).filter(Boolean)
+    );
+    let seq = 1;
+    let candidate = `ED-SPM/${year}/${month}/${String(seq).padStart(3, '0')}`;
+    while (existing.has(candidate.toUpperCase())) {
+      seq += 1;
+      candidate = `ED-SPM/${year}/${month}/${String(seq).padStart(3, '0')}`;
+    }
+    return candidate;
+  }
+
   app.post(
     '/api/admin/announcements',
     requireStaff,
     asyncHandler(async (req: AuthedRequest, res) => {
+      await syncFromTursoIfNeeded(true);
       const db = getDb();
-      const { title, content, priority } = req.body;
-      const cleanTitle = typeof title === 'string' ? title.trim() : '';
-      const cleanContent = typeof content === 'string' ? content.trim() : '';
+      const b = (req.body || {}) as Record<string, unknown>;
+      const cleanTitle = typeof b.title === 'string' ? b.title.trim().slice(0, 180) : '';
+      const cleanContent = typeof b.content === 'string' ? b.content.trim().slice(0, 4000) : '';
       if (!cleanTitle || !cleanContent) {
         res.status(400).json({ error: 'Judul dan isi pengumuman wajib diisi.' });
         return;
       }
-      const ann = {
+      const rawCategory = typeof b.category === 'string' ? b.category.trim() : '';
+      const safeCategory: AnnouncementCategory = VALID_ANNOUNCEMENT_CATEGORIES.includes(
+        rawCategory as AnnouncementCategory
+      )
+        ? (rawCategory as AnnouncementCategory)
+        : 'Umum';
+      const publishedAt = todayIso();
+      const cleanLetterNo =
+        typeof b.letterNumber === 'string' && b.letterNumber.trim()
+          ? b.letterNumber.trim().slice(0, 60)
+          : buildAnnouncementLetterNo(db, publishedAt);
+      const cleanTarget =
+        typeof b.targetAudience === 'string' && b.targetAudience.trim()
+          ? b.targetAudience.trim().slice(0, 140)
+          : 'Seluruh Anggota & Karyawan';
+      const cleanIssuer =
+        typeof b.issuerName === 'string' && b.issuerName.trim()
+          ? b.issuerName.trim().slice(0, 140)
+          : req.authUser!.name;
+      const rawValidUntil = typeof b.validUntil === 'string' ? b.validUntil.trim() : '';
+      if (rawValidUntil && !/^\d{4}-\d{2}-\d{2}$/.test(rawValidUntil)) {
+        res.status(400).json({ error: 'Format tanggal berlaku hingga harus YYYY-MM-DD.' });
+        return;
+      }
+      const cleanSummary =
+        typeof b.summary === 'string' && b.summary.trim() ? b.summary.trim().slice(0, 260) : undefined;
+      const cleanAttachmentLabel =
+        typeof b.attachmentLabel === 'string' && b.attachmentLabel.trim()
+          ? b.attachmentLabel.trim().slice(0, 120)
+          : undefined;
+      const safeAttachmentUrl = sanitizeWebLink(b.attachmentUrl);
+      if (typeof b.attachmentUrl === 'string' && b.attachmentUrl.trim() && !safeAttachmentUrl) {
+        res.status(400).json({ error: 'URL lampiran harus diawali https://, http://, atau /.' });
+        return;
+      }
+
+      const ann: SpmDatabase['announcements'][number] = {
         id: uniqueId('ann'),
         title: cleanTitle,
         content: cleanContent,
-        priority: priority === 'penting' ? ('penting' as const) : ('reguler' as const),
-        publishedAt: todayIso(),
+        priority: b.priority === 'penting' ? ('penting' as const) : ('reguler' as const),
+        category: safeCategory,
+        letterNumber: cleanLetterNo,
+        targetAudience: cleanTarget,
+        issuerName: cleanIssuer,
+        ...(rawValidUntil ? { validUntil: rawValidUntil } : {}),
+        ...(cleanSummary ? { summary: cleanSummary } : {}),
+        ...(cleanAttachmentLabel ? { attachmentLabel: cleanAttachmentLabel } : {}),
+        ...(safeAttachmentUrl ? { attachmentUrl: safeAttachmentUrl } : {}),
+        publishedAt,
         active: true,
       };
       db.announcements.unshift(ann);
@@ -4208,11 +4453,17 @@ export function createApiApp(): Express {
         id: uniqueId('not'),
         userId: 'all',
         title: cleanTitle,
-        message: cleanContent,
+        message: cleanSummary || cleanContent.slice(0, 240),
         createdAt: formatNow().slice(0, 16),
         readBy: [],
       });
-      appendAuditLog(db, req.authUser!.name, req.authUser!.role, 'Membuat Pengumuman', cleanTitle);
+      appendAuditLog(
+        db,
+        req.authUser!.name,
+        req.authUser!.role,
+        'Membuat Pengumuman',
+        `${cleanLetterNo} · ${cleanTitle}`
+      );
       await saveDb(db);
       res.status(201).json({ announcement: ann });
     })
@@ -4222,21 +4473,17 @@ export function createApiApp(): Express {
     '/api/admin/announcements/:id',
     requireStaff,
     asyncHandler(async (req: AuthedRequest, res) => {
+      await syncFromTursoIfNeeded(true);
       const db = getDb();
       const ann = db.announcements.find((a) => a.id === req.params.id);
       if (!ann) {
         res.status(404).json({ error: 'Pengumuman tidak ditemukan.' });
         return;
       }
-      const b = req.body as {
-        title?: unknown;
-        content?: unknown;
-        priority?: unknown;
-        active?: unknown;
-      };
+      const b = (req.body || {}) as Record<string, unknown>;
       let changed = false;
       if (b.title !== undefined) {
-        const cleanTitle = typeof b.title === 'string' ? b.title.trim() : '';
+        const cleanTitle = typeof b.title === 'string' ? b.title.trim().slice(0, 180) : '';
         if (!cleanTitle) {
           res.status(400).json({ error: 'Judul pengumuman tidak boleh kosong.' });
           return;
@@ -4245,7 +4492,7 @@ export function createApiApp(): Express {
         changed = true;
       }
       if (b.content !== undefined) {
-        const cleanContent = typeof b.content === 'string' ? b.content.trim() : '';
+        const cleanContent = typeof b.content === 'string' ? b.content.trim().slice(0, 4000) : '';
         if (!cleanContent) {
           res.status(400).json({ error: 'Isi pengumuman tidak boleh kosong.' });
           return;
@@ -4261,13 +4508,86 @@ export function createApiApp(): Express {
         ann.active = Boolean(b.active);
         changed = true;
       }
+      if (b.category !== undefined) {
+        const rawCategory = typeof b.category === 'string' ? b.category.trim() : '';
+        if (VALID_ANNOUNCEMENT_CATEGORIES.includes(rawCategory as AnnouncementCategory)) {
+          ann.category = rawCategory as AnnouncementCategory;
+          changed = true;
+        }
+      }
+      if (b.letterNumber !== undefined) {
+        ann.letterNumber =
+          typeof b.letterNumber === 'string' && b.letterNumber.trim()
+            ? b.letterNumber.trim().slice(0, 60)
+            : undefined;
+        changed = true;
+      }
+      if (b.targetAudience !== undefined) {
+        ann.targetAudience =
+          typeof b.targetAudience === 'string' && b.targetAudience.trim()
+            ? b.targetAudience.trim().slice(0, 140)
+            : undefined;
+        changed = true;
+      }
+      if (b.issuerName !== undefined) {
+        ann.issuerName =
+          typeof b.issuerName === 'string' && b.issuerName.trim()
+            ? b.issuerName.trim().slice(0, 140)
+            : undefined;
+        changed = true;
+      }
+      if (b.validUntil !== undefined) {
+        const rawValidUntil = typeof b.validUntil === 'string' ? b.validUntil.trim() : '';
+        if (rawValidUntil && !/^\d{4}-\d{2}-\d{2}$/.test(rawValidUntil)) {
+          res.status(400).json({ error: 'Format tanggal berlaku hingga harus YYYY-MM-DD.' });
+          return;
+        }
+        ann.validUntil = rawValidUntil || undefined;
+        changed = true;
+      }
+      if (b.summary !== undefined) {
+        ann.summary =
+          typeof b.summary === 'string' && b.summary.trim() ? b.summary.trim().slice(0, 260) : undefined;
+        changed = true;
+      }
+      if (b.attachmentLabel !== undefined) {
+        ann.attachmentLabel =
+          typeof b.attachmentLabel === 'string' && b.attachmentLabel.trim()
+            ? b.attachmentLabel.trim().slice(0, 120)
+            : undefined;
+        changed = true;
+      }
+      if (b.attachmentUrl !== undefined) {
+        if (typeof b.attachmentUrl === 'string' && b.attachmentUrl.trim()) {
+          const safeUrl = sanitizeWebLink(b.attachmentUrl);
+          if (!safeUrl) {
+            res.status(400).json({ error: 'URL lampiran harus diawali https://, http://, atau /.' });
+            return;
+          }
+          ann.attachmentUrl = safeUrl;
+        } else {
+          ann.attachmentUrl = undefined;
+        }
+        changed = true;
+      }
+      if (b.notifyMembers === true && ann.active) {
+        db.notifications.unshift({
+          id: uniqueId('not'),
+          userId: 'all',
+          title: `Pembaruan: ${ann.title}`,
+          message: ann.summary || ann.content.slice(0, 240),
+          createdAt: formatNow().slice(0, 16),
+          readBy: [],
+        });
+        changed = true;
+      }
       if (changed) {
         appendAuditLog(
           db,
           req.authUser!.name,
           req.authUser!.role,
           'Memperbarui Pengumuman',
-          `${ann.title} (${ann.active ? 'Aktif' : 'Nonaktif'})`
+          `${ann.letterNumber ? ann.letterNumber + ' · ' : ''}${ann.title} (${ann.active ? 'Aktif' : 'Nonaktif'})`
         );
         await saveDb(db);
       }
@@ -4732,37 +5052,112 @@ export function createApiApp(): Express {
     })
   );
 
+  const VALID_FINANCE_PAYMENT_METHODS: NonNullable<
+    SpmDatabase['financeEntries'][number]['paymentMethod']
+  >[] = [
+    'Transfer Bank',
+    'Tunai / Kas Kecil',
+    'Potong Gaji (Payroll)',
+    'QRIS / Virtual Account',
+    'Lainnya',
+  ];
+
+  function buildFinanceRefNo(db: SpmDatabase, type: 'pemasukan' | 'pengeluaran', date: string): string {
+    const prefix = type === 'pemasukan' ? 'BKM' : 'BKK';
+    const ym = (date || todayIso()).slice(0, 7).replace('-', '');
+    let seq = 1;
+    const existingRefs = new Set(
+      db.financeEntries.map((f) => (f.referenceNo || '').toUpperCase()).filter(Boolean)
+    );
+    let candidate = `${prefix}-${ym}-${String(seq).padStart(3, '0')}`;
+    while (existingRefs.has(candidate)) {
+      seq += 1;
+      candidate = `${prefix}-${ym}-${String(seq).padStart(3, '0')}`;
+    }
+    return candidate;
+  }
+
   // 6. Manajemen Keuangan
   app.post(
     '/api/admin/finance',
     requireStaff,
     asyncHandler(async (req: AuthedRequest, res) => {
+      await syncFromTursoIfNeeded(true);
       const db = getDb();
-      const { date, type, category, description, amount } = req.body as {
+      const {
+        date,
+        type,
+        category,
+        description,
+        amount,
+        paymentMethod,
+        referenceNo,
+        counterparty,
+        departmentId,
+        notes,
+      } = req.body as {
         date?: string;
         type?: string;
         category?: string;
         description?: string;
         amount?: unknown;
+        paymentMethod?: string;
+        referenceNo?: string;
+        counterparty?: string;
+        departmentId?: string;
+        notes?: string;
       };
-      const cleanDesc = typeof description === 'string' ? description.trim() : '';
+      const cleanDesc = typeof description === 'string' ? description.trim().slice(0, 400) : '';
       const numAmount = Number(amount);
-      if (!cleanDesc || !Number.isFinite(numAmount) || numAmount <= 0) {
+      if (!cleanDesc || !Number.isFinite(numAmount) || numAmount <= 0 || numAmount > 1_000_000_000) {
         res
           .status(400)
-          .json({ error: 'Keterangan dan nominal transaksi lebih dari 0 wajib diisi.' });
+          .json({ error: 'Uraian transaksi dan nominal valid lebih dari 0 wajib diisi.' });
         return;
       }
       const safeDate =
         typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : todayIso();
-      const entry = {
+      const safeType = type === 'pemasukan' ? ('pemasukan' as const) : ('pengeluaran' as const);
+      const safeMethod =
+        typeof paymentMethod === 'string' &&
+        VALID_FINANCE_PAYMENT_METHODS.includes(
+          paymentMethod.trim() as (typeof VALID_FINANCE_PAYMENT_METHODS)[number]
+        )
+          ? (paymentMethod.trim() as (typeof VALID_FINANCE_PAYMENT_METHODS)[number])
+          : 'Transfer Bank';
+      const cleanRef =
+        typeof referenceNo === 'string' && referenceNo.trim()
+          ? referenceNo.trim().slice(0, 50)
+          : buildFinanceRefNo(db, safeType, safeDate);
+      const cleanCounterparty =
+        typeof counterparty === 'string' && counterparty.trim()
+          ? counterparty.trim().slice(0, 120)
+          : undefined;
+      const cleanDeptId =
+        typeof departmentId === 'string' &&
+        departmentId.trim() &&
+        departmentId.trim() !== 'umum' &&
+        db.departments.some((d) => d.id === departmentId.trim())
+          ? departmentId.trim()
+          : undefined;
+      const cleanNotes =
+        typeof notes === 'string' && notes.trim() ? notes.trim().slice(0, 300) : undefined;
+
+      const entry: SpmDatabase['financeEntries'][number] = {
         id: uniqueId('fin'),
         date: safeDate,
-        type: type === 'pemasukan' ? ('pemasukan' as const) : ('pengeluaran' as const),
-        category: (typeof category === 'string' && category.trim()) || 'Operasional Sekretariat',
+        type: safeType,
+        category:
+          (typeof category === 'string' && category.trim().slice(0, 80)) ||
+          'Operasional Sekretariat',
         description: cleanDesc,
         amount: Math.round(numAmount),
         recordedBy: req.authUser!.name,
+        paymentMethod: safeMethod,
+        referenceNo: cleanRef,
+        ...(cleanCounterparty ? { counterparty: cleanCounterparty } : {}),
+        ...(cleanDeptId ? { departmentId: cleanDeptId } : {}),
+        ...(cleanNotes ? { notes: cleanNotes } : {}),
       };
       db.financeEntries.unshift(entry);
       appendAuditLog(
@@ -4770,10 +5165,94 @@ export function createApiApp(): Express {
         req.authUser!.name,
         req.authUser!.role,
         'Mencatat Transaksi Keuangan',
-        `${entry.type.toUpperCase()} Rp ${entry.amount.toLocaleString('id-ID')}`
+        `${entry.referenceNo || ''} ${entry.type.toUpperCase()} Rp ${entry.amount.toLocaleString('id-ID')}`.trim()
       );
       await saveDb(db);
       res.status(201).json({ entry });
+    })
+  );
+
+  app.put(
+    '/api/admin/finance/:id',
+    requireStaff,
+    asyncHandler(async (req: AuthedRequest, res) => {
+      await syncFromTursoIfNeeded(true);
+      const db = getDb();
+      const entry = db.financeEntries.find((f) => f.id === req.params.id);
+      if (!entry) {
+        res.status(404).json({ error: 'Entri transaksi kas tidak ditemukan.' });
+        return;
+      }
+      const body = (req.body || {}) as Record<string, unknown>;
+      if (typeof body.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.date.trim())) {
+        entry.date = body.date.trim();
+      }
+      if (body.type === 'pemasukan' || body.type === 'pengeluaran') {
+        entry.type = body.type;
+      }
+      if (typeof body.category === 'string' && body.category.trim()) {
+        entry.category = body.category.trim().slice(0, 80);
+      }
+      if (typeof body.description === 'string') {
+        const cleanDesc = body.description.trim().slice(0, 400);
+        if (!cleanDesc) {
+          res.status(400).json({ error: 'Uraian transaksi wajib diisi.' });
+          return;
+        }
+        entry.description = cleanDesc;
+      }
+      if (body.amount !== undefined) {
+        const num = Number(body.amount);
+        if (!Number.isFinite(num) || num <= 0 || num > 1_000_000_000) {
+          res.status(400).json({ error: 'Nominal transaksi harus lebih dari 0.' });
+          return;
+        }
+        entry.amount = Math.round(num);
+      }
+      if (
+        typeof body.paymentMethod === 'string' &&
+        VALID_FINANCE_PAYMENT_METHODS.includes(
+          body.paymentMethod.trim() as (typeof VALID_FINANCE_PAYMENT_METHODS)[number]
+        )
+      ) {
+        entry.paymentMethod =
+          body.paymentMethod.trim() as (typeof VALID_FINANCE_PAYMENT_METHODS)[number];
+      }
+      if (body.referenceNo !== undefined) {
+        entry.referenceNo =
+          typeof body.referenceNo === 'string' && body.referenceNo.trim()
+            ? body.referenceNo.trim().slice(0, 50)
+            : undefined;
+      }
+      if (body.counterparty !== undefined) {
+        entry.counterparty =
+          typeof body.counterparty === 'string' && body.counterparty.trim()
+            ? body.counterparty.trim().slice(0, 120)
+            : undefined;
+      }
+      if (body.departmentId !== undefined) {
+        const rawDept = typeof body.departmentId === 'string' ? body.departmentId.trim() : '';
+        entry.departmentId =
+          rawDept && rawDept !== 'umum' && db.departments.some((d) => d.id === rawDept)
+            ? rawDept
+            : undefined;
+      }
+      if (body.notes !== undefined) {
+        entry.notes =
+          typeof body.notes === 'string' && body.notes.trim()
+            ? body.notes.trim().slice(0, 300)
+            : undefined;
+      }
+
+      appendAuditLog(
+        db,
+        req.authUser!.name,
+        req.authUser!.role,
+        'Memperbarui Transaksi Keuangan',
+        `${entry.referenceNo || entry.id} · ${entry.category} Rp ${entry.amount.toLocaleString('id-ID')}`
+      );
+      await saveDb(db);
+      res.json({ entry });
     })
   );
 
@@ -4870,6 +5349,7 @@ export function createApiApp(): Express {
         paidAt,
       };
       db.dues.unshift(record);
+      syncDuesRecordWithFinance(db, record, req.authUser!.name);
       appendAuditLog(
         db,
         req.authUser!.name,
@@ -4933,6 +5413,7 @@ export function createApiApp(): Express {
             ? body.paidAt.trim()
             : record.paidAt;
       }
+      syncDuesRecordWithFinance(db, record, req.authUser!.name);
       appendAuditLog(
         db,
         req.authUser!.name,
@@ -4957,6 +5438,10 @@ export function createApiApp(): Express {
         return;
       }
       const [removed] = db.dues.splice(idx, 1);
+      const linkedFinIdx = db.financeEntries.findIndex((f) => f.id === `fin-dues-${removed.id}`);
+      if (linkedFinIdx !== -1) {
+        db.financeEntries.splice(linkedFinIdx, 1);
+      }
       appendAuditLog(
         db,
         req.authUser!.name,
@@ -5161,6 +5646,11 @@ export function createApiApp(): Express {
     requireStaff,
     asyncHandler(async (req: AuthedRequest, res) => {
       const db = getDb();
+      const liveCountByDeptId = new Map<string, number>();
+      for (const u of db.users) {
+        if (isHiddenSuperAdmin(u) || u.status !== 'aktif' || !u.departmentId) continue;
+        liveCountByDeptId.set(u.departmentId, (liveCountByDeptId.get(u.departmentId) || 0) + 1);
+      }
       const lines = [
         'Kode,Departemen,Kategori,Status,Koordinator,Perwakilan,Jumlah Anggota,Permasalahan Utama',
         ...db.departments.map((d) =>
@@ -5171,7 +5661,7 @@ export function createApiApp(): Express {
             sanitizeCsvCell(d.active ? 'Aktif' : 'Nonaktif'),
             sanitizeCsvCell(d.coordinatorName),
             sanitizeCsvCell(d.representativeName),
-            d.baseMemberCount,
+            liveCountByDeptId.get(d.id) || 0,
             sanitizeCsvCell(d.laborIssuesSummary),
           ].join(',')
         ),

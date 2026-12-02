@@ -3,6 +3,7 @@ import {
   Building2,
   CheckCircle2,
   Download,
+  Edit3,
   ImagePlus,
   Mail,
   RefreshCw,
@@ -12,10 +13,36 @@ import {
   Trash2,
   Upload,
   Wallet,
+  X,
 } from 'lucide-react';
 import { AdminOverviewResponse, api } from '../../lib/api';
 import { DEFAULT_BRAND_LOGO_URL, resolveBrandLogoUrl } from '../../lib/brandLogo';
-import { DuesRecord, PublicPageKey, PublicUser } from '../../types/spm';
+import { DuesRecord, FinanceEntry, PublicPageKey, PublicUser } from '../../types/spm';
+
+const FINANCE_INCOME_CATEGORIES = [
+  'Iuran Anggota Payroll',
+  'Iuran Anggota',
+  'Donasi & Solidaritas',
+  'Bantuan Operasional / Hibah',
+  'Pendapatan Kegiatan / Lainnya',
+];
+
+const FINANCE_EXPENSE_CATEGORIES = [
+  'Dana Solidaritas Sosial',
+  'Pendidikan & Pelatihan',
+  'Operasional Sekretariat & Advokasi',
+  'Rapat & Konsolidasi Anggota',
+  'Perlengkapan & Inventaris',
+  'Pengeluaran Lainnya',
+];
+
+const FINANCE_PAYMENT_METHODS: NonNullable<FinanceEntry['paymentMethod']>[] = [
+  'Transfer Bank',
+  'Potong Gaji (Payroll)',
+  'Tunai / Kas Kecil',
+  'QRIS / Virtual Account',
+  'Lainnya',
+];
 
 function sanitizeCsvCell(value: string | number): string {
   const raw = String(value ?? '');
@@ -49,11 +76,18 @@ export const AdminFinanceSystem: React.FC<AdminFinanceSystemProps> = ({
 }) => {
   // Finance state
   const [finTab, setFinTab] = useState<'kas' | 'iuran'>('kas');
+  const [editingFinId, setEditingFinId] = useState<string | null>(null);
   const [finType, setFinType] = useState<'pemasukan' | 'pengeluaran'>('pemasukan');
   const [finCat, setFinCat] = useState('Iuran Anggota Payroll');
   const [finDesc, setFinDesc] = useState('');
   const [finAmount, setFinAmount] = useState('');
   const [finDate, setFinDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [finPaymentMethod, setFinPaymentMethod] =
+    useState<NonNullable<FinanceEntry['paymentMethod']>>('Transfer Bank');
+  const [finRefNo, setFinRefNo] = useState('');
+  const [finCounterparty, setFinCounterparty] = useState('');
+  const [finDeptId, setFinDeptId] = useState('umum');
+  const [finNotes, setFinNotes] = useState('');
   const [finSearch, setFinSearch] = useState('');
   const [finTypeFilter, setFinTypeFilter] = useState<'all' | 'pemasukan' | 'pengeluaran'>('all');
   const [confirmDeleteFinId, setConfirmDeleteFinId] = useState<string | null>(null);
@@ -121,6 +155,7 @@ export const AdminFinanceSystem: React.FC<AdminFinanceSystemProps> = ({
     setErrorMsg('');
     setConfirmDeleteFinId(null);
     setConfirmDeleteDuesId(null);
+    setEditingFinId(null);
   }, [mode]);
 
   const toggleGuestPage = (key: PublicPageKey) => {
@@ -218,15 +253,76 @@ export const AdminFinanceSystem: React.FC<AdminFinanceSystemProps> = ({
       .reduce((s, f) => s + f.amount, 0);
     const balance = totalIncome - totalExpense;
 
+    const activeUsersCount = data.users.filter(
+      (u) =>
+        u.id !== 'usr-superadmin' &&
+        u.username?.toLowerCase() !== 'administrator' &&
+        u.memberId?.toUpperCase() !== 'SPM-ADM-0000' &&
+        u.status === 'aktif'
+    ).length;
+
+    const departmentById = new Map(data.departments.map((d) => [d.id, d]));
+
+    const buildSuggestedRefNo = (type: 'pemasukan' | 'pengeluaran', dateStr: string) => {
+      const prefix = type === 'pemasukan' ? 'BKM' : 'BKK';
+      const ym = (dateStr || new Date().toISOString().slice(0, 10)).slice(0, 7).replace('-', '');
+      const existingRefs = new Set(
+        data.financeEntries.map((f) => (f.referenceNo || '').toUpperCase()).filter(Boolean)
+      );
+      let seq = 1;
+      let candidate = `${prefix}-${ym}-${String(seq).padStart(3, '0')}`;
+      while (existingRefs.has(candidate)) {
+        seq += 1;
+        candidate = `${prefix}-${ym}-${String(seq).padStart(3, '0')}`;
+      }
+      return candidate;
+    };
+
+    const resetFinanceForm = (nextType: 'pemasukan' | 'pengeluaran' = finType) => {
+      setEditingFinId(null);
+      setFinType(nextType);
+      setFinCat(nextType === 'pemasukan' ? FINANCE_INCOME_CATEGORIES[0] : FINANCE_EXPENSE_CATEGORIES[0]);
+      setFinDesc('');
+      setFinAmount('');
+      setFinDate(new Date().toISOString().slice(0, 10));
+      setFinPaymentMethod(nextType === 'pemasukan' ? 'Potong Gaji (Payroll)' : 'Transfer Bank');
+      setFinRefNo('');
+      setFinCounterparty('');
+      setFinDeptId('umum');
+      setFinNotes('');
+    };
+
+    const startEditFinance = (entry: FinanceEntry) => {
+      setErrorMsg('');
+      setSavedMsg('');
+      setConfirmDeleteFinId(null);
+      setEditingFinId(entry.id);
+      setFinType(entry.type);
+      setFinCat(entry.category);
+      setFinDesc(entry.description);
+      setFinAmount(String(entry.amount));
+      setFinDate(entry.date);
+      setFinPaymentMethod(entry.paymentMethod || 'Transfer Bank');
+      setFinRefNo(entry.referenceNo || '');
+      setFinCounterparty(entry.counterparty || '');
+      setFinDeptId(entry.departmentId || 'umum');
+      setFinNotes(entry.notes || '');
+    };
+
     const filteredFinance = data.financeEntries.filter((f) => {
       if (finTypeFilter !== 'all' && f.type !== finTypeFilter) return false;
       if (finSearch.trim()) {
         const q = finSearch.trim().toLowerCase();
+        const deptName = f.departmentId ? (departmentById.get(f.departmentId)?.name || '') : '';
         const hit =
           f.category.toLowerCase().includes(q) ||
           f.description.toLowerCase().includes(q) ||
           f.recordedBy.toLowerCase().includes(q) ||
-          f.date.toLowerCase().includes(q);
+          f.date.toLowerCase().includes(q) ||
+          (f.referenceNo || '').toLowerCase().includes(q) ||
+          (f.counterparty || '').toLowerCase().includes(q) ||
+          (f.paymentMethod || '').toLowerCase().includes(q) ||
+          deptName.toLowerCase().includes(q);
         if (!hit) return false;
       }
       return true;
@@ -238,19 +334,29 @@ export const AdminFinanceSystem: React.FC<AdminFinanceSystemProps> = ({
       setErrorMsg('');
       setSavedMsg('');
       try {
-        await api.adminCreateFinance({
+        const payload = {
           date: finDate,
           type: finType,
-          category: finCat,
-          description: finDesc,
+          category: finCat.trim() || (finType === 'pemasukan' ? 'Iuran Anggota Payroll' : 'Operasional Sekretariat'),
+          description: finDesc.trim(),
           amount: Number(finAmount),
-        });
-        setFinDesc('');
-        setFinAmount('');
-        setSavedMsg('Transaksi kas berhasil dicatat.');
+          paymentMethod: finPaymentMethod,
+          referenceNo: finRefNo.trim() || undefined,
+          counterparty: finCounterparty.trim() || undefined,
+          departmentId: finDeptId !== 'umum' ? finDeptId : undefined,
+          notes: finNotes.trim() || undefined,
+        };
+        if (editingFinId) {
+          await api.adminUpdateFinance(editingFinId, payload);
+          setSavedMsg('Perubahan transaksi kas berhasil disimpan.');
+        } else {
+          await api.adminCreateFinance(payload);
+          setSavedMsg('Transaksi kas detail berhasil dicatat ke Buku Kas Serikat.');
+        }
+        resetFinanceForm(finType);
         await onRefresh();
       } catch (err) {
-        setErrorMsg(err instanceof Error ? err.message : 'Gagal mencatat transaksi keuangan.');
+        setErrorMsg(err instanceof Error ? err.message : 'Gagal menyimpan transaksi keuangan.');
       } finally {
         setBusy(false);
       }
@@ -262,6 +368,9 @@ export const AdminFinanceSystem: React.FC<AdminFinanceSystemProps> = ({
       setSavedMsg('');
       try {
         await api.adminDeleteFinance(id);
+        if (editingFinId === id) {
+          resetFinanceForm(finType);
+        }
         setConfirmDeleteFinId(null);
         setSavedMsg('Transaksi kas berhasil dihapus.');
         await onRefresh();
@@ -273,12 +382,29 @@ export const AdminFinanceSystem: React.FC<AdminFinanceSystemProps> = ({
     };
 
     const handleExportFinanceCsv = () => {
-      const headers = ['Tanggal', 'Jenis', 'Kategori', 'Keterangan', 'Pencatat', 'Nominal (Rp)'];
+      const headers = [
+        'Tanggal',
+        'No. Bukti',
+        'Jenis',
+        'Kategori',
+        'Metode Pembayaran',
+        'Sumber / Penerima',
+        'Departemen',
+        'Keterangan',
+        'Catatan Audit',
+        'Pencatat',
+        'Nominal (Rp)',
+      ];
       const rows = filteredFinance.map((f) => [
         f.date,
+        f.referenceNo || '-',
         f.type === 'pemasukan' ? 'Pemasukan' : 'Pengeluaran',
         f.category,
+        f.paymentMethod || 'Transfer Bank',
+        f.counterparty || '-',
+        f.departmentId ? departmentById.get(f.departmentId)?.name || '-' : 'Umum / Lintas Unit',
         f.description,
+        f.notes || '-',
         f.recordedBy,
         f.type === 'pemasukan' ? f.amount : -f.amount,
       ]);
@@ -301,7 +427,13 @@ export const AdminFinanceSystem: React.FC<AdminFinanceSystemProps> = ({
     const overdueDues = duesList.filter((d) => d.status === 'Tertunggak');
     const totalCollectedDues = lunasDues.reduce((s, d) => s + d.amount, 0);
 
-    const eligibleMembers = data.users.filter((u) => u.role !== 'admin' && u.status === 'aktif');
+    const eligibleMembers = data.users.filter(
+      (u) =>
+        u.id !== 'usr-superadmin' &&
+        u.username?.toLowerCase() !== 'administrator' &&
+        u.memberId?.toUpperCase() !== 'SPM-ADM-0000' &&
+        u.status === 'aktif'
+    );
     const filteredDues = duesList.filter((d) => {
       if (duesStatusFilter !== 'Semua' && d.status !== duesStatusFilter) return false;
       if (duesSearch.trim()) {
@@ -343,7 +475,11 @@ export const AdminFinanceSystem: React.FC<AdminFinanceSystemProps> = ({
           method: duesMethod,
           status: duesStatus,
         });
-        setSavedMsg('Tagihan iuran anggota berhasil ditambahkan.');
+        setSavedMsg(
+          duesStatus === 'Lunas'
+            ? 'Tagihan iuran anggota ditambahkan & otomatis tercatat ke Saldo Kas Serikat.'
+            : 'Tagihan iuran anggota berhasil ditambahkan.'
+        );
         await onRefresh();
       } catch (err) {
         setErrorMsg(err instanceof Error ? err.message : 'Gagal menambahkan catatan iuran.');
@@ -358,7 +494,11 @@ export const AdminFinanceSystem: React.FC<AdminFinanceSystemProps> = ({
       setSavedMsg('');
       try {
         await api.adminUpdateDues(id, { status });
-        setSavedMsg(`Status iuran diperbarui menjadi "${status}".`);
+        setSavedMsg(
+          status === 'Lunas'
+            ? 'Status iuran diperbarui menjadi "Lunas" & saldo kas diperbarui otomatis.'
+            : `Status iuran diperbarui menjadi "${status}" & buku kas disinkronkan.`
+        );
         await onRefresh();
       } catch (err) {
         setErrorMsg(err instanceof Error ? err.message : 'Gagal memperbarui status iuran.');
@@ -374,7 +514,7 @@ export const AdminFinanceSystem: React.FC<AdminFinanceSystemProps> = ({
       try {
         await api.adminDeleteDues(id);
         setConfirmDeleteDuesId(null);
-        setSavedMsg('Catatan iuran berhasil dihapus.');
+        setSavedMsg('Catatan iuran berhasil dihapus & buku kas disinkronkan.');
         await onRefresh();
       } catch (err) {
         setErrorMsg(err instanceof Error ? err.message : 'Gagal menghapus catatan iuran.');
@@ -445,38 +585,302 @@ export const AdminFinanceSystem: React.FC<AdminFinanceSystemProps> = ({
                 <p className="mt-1 font-mono text-2xl font-bold text-slate-900 tabular-nums">
                   Rp {balance.toLocaleString('id-ID')}
                 </p>
+                <p className="mt-1 text-[11px] text-slate-500">
+                  Sinkron otomatis dengan {lunasDues.length} iuran lunas &amp; transaksi kas
+                </p>
               </div>
             </div>
 
             <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">
-              <form onSubmit={handleAddFinance} className="lg:col-span-4 space-y-3 rounded-xl border border-slate-200 bg-white p-6 self-start">
-                <h2 className="text-base font-bold text-slate-900">Catat Transaksi Kas</h2>
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => { setFinType('pemasukan'); setFinCat('Iuran Anggota Payroll'); }}
-                    className={`rounded-lg border py-2 text-xs font-semibold ${
-                      finType === 'pemasukan' ? 'border-emerald-700 bg-emerald-50 text-emerald-800' : 'border-slate-200 text-slate-600'
-                    }`}
-                  >
-                    Pemasukan
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => { setFinType('pengeluaran'); setFinCat('Dana Solidaritas Sosial'); }}
-                    className={`rounded-lg border py-2 text-xs font-semibold ${
-                      finType === 'pengeluaran' ? 'border-red-700 bg-red-50 text-red-800' : 'border-slate-200 text-slate-600'
-                    }`}
-                  >
-                    Pengeluaran
-                  </button>
+              <form onSubmit={handleAddFinance} className="lg:col-span-4 space-y-3.5 rounded-xl border border-slate-200 bg-white p-6 self-start">
+                <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-3">
+                  <div>
+                    <h2 className="text-base font-bold text-slate-900">
+                      {editingFinId ? 'Ubah Transaksi Kas' : 'Catat Transaksi Kas'}
+                    </h2>
+                    <p className="text-[11px] text-slate-500">
+                      {editingFinId
+                        ? 'Perbarui rincian transaksi yang sudah tercatat.'
+                        : 'Input detail kas masuk/keluar beserta bukti & pos unit.'}
+                    </p>
+                  </div>
+                  {editingFinId && (
+                    <button
+                      type="button"
+                      onClick={() => resetFinanceForm(finType)}
+                      className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1 text-[11px] font-semibold text-slate-600 hover:bg-slate-50"
+                    >
+                      <X className="h-3 w-3" />
+                      Batal
+                    </button>
+                  )}
                 </div>
-                <input type="date" required value={finDate} onChange={(e) => setFinDate(e.target.value)} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
-                <input type="text" required value={finCat} onChange={(e) => setFinCat(e.target.value)} placeholder="Kategori Pos Anggaran" className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
-                <input type="number" required min={1000} value={finAmount} onChange={(e) => setFinAmount(e.target.value)} placeholder="Nominal (Rp)" className="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm" />
-                <textarea rows={3} required value={finDesc} onChange={(e) => setFinDesc(e.target.value)} placeholder="Uraian transaksi..." className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
-                <button type="submit" disabled={busy} className="w-full rounded-lg bg-blue-900 py-2.5 text-sm font-semibold text-white hover:bg-blue-950 disabled:opacity-50">
-                  Simpan Transaksi
+
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">1. Jenis Arus Kas</label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFinType('pemasukan');
+                        setFinCat(FINANCE_INCOME_CATEGORIES[0]);
+                        setFinPaymentMethod('Potong Gaji (Payroll)');
+                      }}
+                      className={`rounded-lg border py-2 text-xs font-semibold transition-colors ${
+                        finType === 'pemasukan' ? 'border-emerald-700 bg-emerald-50 text-emerald-800' : 'border-slate-200 text-slate-600 hover:bg-slate-50'
+                      }`}
+                    >
+                      + Pemasukan
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFinType('pengeluaran');
+                        setFinCat(FINANCE_EXPENSE_CATEGORIES[0]);
+                        setFinPaymentMethod('Transfer Bank');
+                      }}
+                      className={`rounded-lg border py-2 text-xs font-semibold transition-colors ${
+                        finType === 'pengeluaran' ? 'border-red-700 bg-red-50 text-red-800' : 'border-slate-200 text-slate-600 hover:bg-slate-50'
+                      }`}
+                    >
+                      - Pengeluaran
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-slate-700">2. Tanggal Transaksi</label>
+                    <input
+                      type="date"
+                      required
+                      value={finDate}
+                      onChange={(e) => setFinDate(e.target.value)}
+                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs focus:border-blue-900 focus:outline-hidden"
+                    />
+                  </div>
+                  <div>
+                    <div className="mb-1 flex items-center justify-between">
+                      <label className="text-xs font-semibold text-slate-700">No. Bukti / Ref</label>
+                      <button
+                        type="button"
+                        onClick={() => setFinRefNo(buildSuggestedRefNo(finType, finDate))}
+                        className="text-[10px] font-semibold text-blue-900 hover:underline"
+                      >
+                        Otomatis
+                      </button>
+                    </div>
+                    <input
+                      type="text"
+                      value={finRefNo}
+                      onChange={(e) => setFinRefNo(e.target.value)}
+                      placeholder={buildSuggestedRefNo(finType, finDate)}
+                      className="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-xs focus:border-blue-900 focus:outline-hidden"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">3. Kategori Pos Anggaran</label>
+                  <select
+                    value={
+                      (finType === 'pemasukan' ? FINANCE_INCOME_CATEGORIES : FINANCE_EXPENSE_CATEGORIES).includes(finCat)
+                        ? finCat
+                        : '__custom__'
+                    }
+                    onChange={(e) => {
+                      if (e.target.value === '__custom__') {
+                        setFinCat('');
+                      } else {
+                        setFinCat(e.target.value);
+                      }
+                    }}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs focus:border-blue-900 focus:outline-hidden"
+                  >
+                    {(finType === 'pemasukan' ? FINANCE_INCOME_CATEGORIES : FINANCE_EXPENSE_CATEGORIES).map((cat) => (
+                      <option key={cat} value={cat}>
+                        {cat}
+                      </option>
+                    ))}
+                    <option value="__custom__">+ Tulis Kategori Khusus...</option>
+                  </select>
+                  {!(finType === 'pemasukan' ? FINANCE_INCOME_CATEGORIES : FINANCE_EXPENSE_CATEGORIES).includes(finCat) && (
+                    <input
+                      type="text"
+                      required
+                      value={finCat}
+                      onChange={(e) => setFinCat(e.target.value)}
+                      placeholder="Masukkan nama pos anggaran..."
+                      className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs focus:border-blue-900 focus:outline-hidden"
+                    />
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-slate-700">4. Metode Pembayaran</label>
+                    <select
+                      value={finPaymentMethod}
+                      onChange={(e) => setFinPaymentMethod(e.target.value as NonNullable<FinanceEntry['paymentMethod']>)}
+                      className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs focus:border-blue-900 focus:outline-hidden"
+                    >
+                      {FINANCE_PAYMENT_METHODS.map((method) => (
+                        <option key={method} value={method}>
+                          {method}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-slate-700">
+                      {finType === 'pemasukan' ? 'Sumber Dana' : 'Penerima / Vendor'}
+                    </label>
+                    <input
+                      type="text"
+                      value={finCounterparty}
+                      onChange={(e) => setFinCounterparty(e.target.value)}
+                      placeholder={finType === 'pemasukan' ? 'HRD / Anggota / Donatur' : 'Penerima / Vendor / Toko'}
+                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs focus:border-blue-900 focus:outline-hidden"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">5. Unit / Departemen Terkait</label>
+                  <select
+                    value={finDeptId}
+                    onChange={(e) => setFinDeptId(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs focus:border-blue-900 focus:outline-hidden"
+                  >
+                    <option value="umum">Umum / Seluruh Organisasi</option>
+                    {data.departments
+                      .filter((d) => d.active)
+                      .map((d) => (
+                        <option key={d.id} value={d.id}>
+                          {d.code} · {d.name}
+                        </option>
+                      ))}
+                  </select>
+                </div>
+
+                <div>
+                  <div className="mb-1 flex items-center justify-between gap-2">
+                    <label className="text-xs font-semibold text-slate-700">6. Nominal Transaksi (Rp)</label>
+                    {finType === 'pemasukan' && activeUsersCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const duesTotal = activeUsersCount * (data.settings.monthlyDuesAmount || 25000);
+                          setFinAmount(String(duesTotal));
+                          if (!finDesc.trim()) {
+                            const periodLabel = new Date(finDate || Date.now()).toLocaleDateString('id-ID', {
+                              month: 'long',
+                              year: 'numeric',
+                            });
+                            setFinDesc(
+                              `Penerimaan kolektif iuran ${periodLabel} (${activeUsersCount} anggota aktif × Rp ${(
+                                data.settings.monthlyDuesAmount || 25000
+                              ).toLocaleString('id-ID')})`
+                            );
+                          }
+                        }}
+                        className="text-[10px] font-semibold text-blue-900 hover:underline"
+                      >
+                        Hitung {activeUsersCount} Anggota Aktif
+                      </button>
+                    )}
+                  </div>
+                  <input
+                    type="number"
+                    required
+                    min={1000}
+                    step={500}
+                    value={finAmount}
+                    onChange={(e) => setFinAmount(e.target.value)}
+                    placeholder="Contoh: 250000"
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm font-semibold focus:border-blue-900 focus:outline-hidden"
+                  />
+                  <div className="mt-1.5 flex flex-wrap gap-1.5">
+                    {[25000, 100000, 250000, 500000, 1000000].map((preset) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => setFinAmount(String(preset))}
+                        className="rounded border border-slate-200 bg-slate-50 px-2 py-0.5 font-mono text-[10px] font-medium text-slate-700 hover:border-blue-900 hover:text-blue-900"
+                      >
+                        {preset >= 1000000 ? `${preset / 1000000} jt` : `${preset / 1000} rb`}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {(() => {
+                  const parsedNominal = Number(finAmount);
+                  if (!Number.isFinite(parsedNominal) || parsedNominal <= 0) return null;
+                  const originalEntry = editingFinId
+                    ? data.financeEntries.find((item) => item.id === editingFinId)
+                    : undefined;
+                  const baseBeforeEdit = originalEntry
+                    ? balance - (originalEntry.type === 'pemasukan' ? originalEntry.amount : -originalEntry.amount)
+                    : balance;
+                  const projectedBalance =
+                    baseBeforeEdit + (finType === 'pemasukan' ? parsedNominal : -parsedNominal);
+                  return (
+                    <div
+                      className={`rounded-lg border px-3 py-2 text-[11px] ${
+                        projectedBalance < 0
+                          ? 'border-red-200 bg-red-50 text-red-800'
+                          : 'border-slate-200 bg-slate-50 text-slate-700'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span>Estimasi Saldo Kas Setelah Simpan:</span>
+                        <span className="font-mono font-bold tabular-nums">
+                          Rp {projectedBalance.toLocaleString('id-ID')}
+                        </span>
+                      </div>
+                      {projectedBalance < 0 && (
+                        <p className="mt-0.5 text-[10px] font-medium text-red-700">
+                          Perhatian: pengeluaran melebihi saldo kas bersih saat ini.
+                        </p>
+                      )}
+                    </div>
+                  );
+                })()}
+
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">7. Uraian &amp; Rincian Transaksi</label>
+                  <textarea
+                    rows={3}
+                    required
+                    value={finDesc}
+                    onChange={(e) => setFinDesc(e.target.value)}
+                    placeholder="Jelaskan keperluan, periode, atau rincian transaksi..."
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs focus:border-blue-900 focus:outline-hidden"
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">8. Catatan Audit / Lampiran (Opsional)</label>
+                  <input
+                    type="text"
+                    value={finNotes}
+                    onChange={(e) => setFinNotes(e.target.value)}
+                    placeholder="Mis. Disetujui rapat pengurus / nomor kwitansi fisik..."
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs focus:border-blue-900 focus:outline-hidden"
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="w-full rounded-lg bg-blue-900 py-2.5 text-xs font-semibold text-white hover:bg-blue-950 disabled:opacity-50"
+                >
+                  {busy
+                    ? 'Menyimpan...'
+                    : editingFinId
+                      ? 'Simpan Perubahan Transaksi'
+                      : 'Simpan Transaksi Kas'}
                 </button>
               </form>
 
@@ -488,7 +892,7 @@ export const AdminFinanceSystem: React.FC<AdminFinanceSystemProps> = ({
                       type="text"
                       value={finSearch}
                       onChange={(e) => setFinSearch(e.target.value)}
-                      placeholder="Cari kategori, uraian, atau pencatat..."
+                      placeholder="Cari no. bukti, kategori, sumber/penerima, atau uraian..."
                       className="w-full rounded-lg border border-slate-300 py-1.5 pr-3 pl-9 text-xs focus:border-blue-900 focus:outline-hidden"
                     />
                   </div>
@@ -516,9 +920,9 @@ export const AdminFinanceSystem: React.FC<AdminFinanceSystemProps> = ({
                     <table className="w-full text-left text-sm">
                       <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
                         <tr>
-                          <th className="px-4 py-3">Tanggal</th>
-                          <th className="px-4 py-3">Keterangan & Kategori</th>
-                          <th className="px-4 py-3">Pencatat</th>
+                          <th className="px-4 py-3">Tanggal &amp; Bukti</th>
+                          <th className="px-4 py-3">Rincian &amp; Pos Anggaran</th>
+                          <th className="px-4 py-3">Pencatat &amp; Metode</th>
                           <th className="px-4 py-3 text-right">Nominal</th>
                           <th className="px-4 py-3 text-right">Aksi</th>
                         </tr>
@@ -531,51 +935,85 @@ export const AdminFinanceSystem: React.FC<AdminFinanceSystemProps> = ({
                             </td>
                           </tr>
                         ) : (
-                          filteredFinance.map((f) => (
-                            <tr key={f.id}>
-                              <td className="px-4 py-3 font-mono text-xs text-slate-500 tabular-nums whitespace-nowrap">{f.date}</td>
-                              <td className="px-4 py-3">
-                                <p className="font-semibold text-slate-900">{f.category}</p>
-                                <p className="text-xs text-slate-600">{f.description}</p>
-                              </td>
-                              <td className="px-4 py-3 text-xs text-slate-600">{f.recordedBy}</td>
-                              <td className={`px-4 py-3 text-right font-mono font-semibold tabular-nums whitespace-nowrap ${
-                                f.type === 'pemasukan' ? 'text-emerald-700' : 'text-red-700'
-                              }`}>
-                                {f.type === 'pemasukan' ? '+' : '-'} Rp {f.amount.toLocaleString('id-ID')}
-                              </td>
-                              <td className="px-4 py-3 text-right whitespace-nowrap">
-                                {confirmDeleteFinId === f.id ? (
+                          filteredFinance.map((f) => {
+                            const deptName = f.departmentId ? departmentById.get(f.departmentId)?.name : undefined;
+                            return (
+                              <tr key={f.id} className={editingFinId === f.id ? 'bg-blue-50/40' : undefined}>
+                                <td className="px-4 py-3 font-mono text-xs text-slate-500 tabular-nums whitespace-nowrap align-top">
+                                  <p>{f.date}</p>
+                                  {f.referenceNo && (
+                                    <p className="mt-0.5 text-[11px] font-semibold text-blue-900">{f.referenceNo}</p>
+                                  )}
+                                </td>
+                                <td className="px-4 py-3 align-top">
+                                  <p className="font-semibold text-slate-900">{f.category}</p>
+                                  <p className="text-xs text-slate-600">{f.description}</p>
+                                  {(f.counterparty || deptName || f.notes) && (
+                                    <p className="mt-1 text-[11px] text-slate-500">
+                                      {[
+                                        f.counterparty
+                                          ? `${f.type === 'pemasukan' ? 'Dari' : 'Kepada'}: ${f.counterparty}`
+                                          : '',
+                                        deptName ? `Unit: ${deptName}` : '',
+                                        f.notes ? `Catatan: ${f.notes}` : '',
+                                      ]
+                                        .filter(Boolean)
+                                        .join(' · ')}
+                                    </p>
+                                  )}
+                                </td>
+                                <td className="px-4 py-3 text-xs text-slate-600 align-top">
+                                  <p className="font-medium text-slate-800">{f.recordedBy}</p>
+                                  <p className="text-[11px] text-slate-500">{f.paymentMethod || 'Transfer Bank'}</p>
+                                </td>
+                                <td className={`px-4 py-3 text-right font-mono font-semibold tabular-nums whitespace-nowrap align-top ${
+                                  f.type === 'pemasukan' ? 'text-emerald-700' : 'text-red-700'
+                                }`}>
+                                  {f.type === 'pemasukan' ? '+' : '-'} Rp {f.amount.toLocaleString('id-ID')}
+                                </td>
+                                <td className="px-4 py-3 text-right whitespace-nowrap align-top">
                                   <div className="inline-flex items-center gap-1">
                                     <button
                                       type="button"
-                                      disabled={busy}
-                                      onClick={() => handleDeleteFinance(f.id)}
-                                      className="rounded bg-red-600 px-2 py-1 text-[11px] font-semibold text-white hover:bg-red-700 disabled:opacity-50"
+                                      onClick={() => startEditFinance(f)}
+                                      title="Edit Transaksi Kas"
+                                      className="rounded border border-slate-200 p-1.5 text-slate-700 hover:bg-slate-50"
                                     >
-                                      Yakin
+                                      <Edit3 className="h-3.5 w-3.5" />
                                     </button>
-                                    <button
-                                      type="button"
-                                      onClick={() => setConfirmDeleteFinId(null)}
-                                      className="rounded border border-slate-200 px-2 py-1 text-[11px] font-medium text-slate-600"
-                                    >
-                                      Batal
-                                    </button>
+                                    {confirmDeleteFinId === f.id ? (
+                                      <div className="inline-flex items-center gap-1">
+                                        <button
+                                          type="button"
+                                          disabled={busy}
+                                          onClick={() => handleDeleteFinance(f.id)}
+                                          className="rounded bg-red-600 px-2 py-1 text-[11px] font-semibold text-white hover:bg-red-700 disabled:opacity-50"
+                                        >
+                                          Yakin
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => setConfirmDeleteFinId(null)}
+                                          className="rounded border border-slate-200 px-2 py-1 text-[11px] font-medium text-slate-600"
+                                        >
+                                          Batal
+                                        </button>
+                                      </div>
+                                    ) : (
+                                      <button
+                                        type="button"
+                                        onClick={() => setConfirmDeleteFinId(f.id)}
+                                        title="Hapus Transaksi Kas"
+                                        className="rounded border border-red-200 p-1.5 text-red-700 hover:bg-red-50"
+                                      >
+                                        <Trash2 className="h-3.5 w-3.5" />
+                                      </button>
+                                    )}
                                   </div>
-                                ) : (
-                                  <button
-                                    type="button"
-                                    onClick={() => setConfirmDeleteFinId(f.id)}
-                                    title="Hapus Transaksi Kas"
-                                    className="rounded border border-red-200 p-1.5 text-red-700 hover:bg-red-50"
-                                  >
-                                    <Trash2 className="h-3.5 w-3.5" />
-                                  </button>
-                                )}
-                              </td>
-                            </tr>
-                          ))
+                                </td>
+                              </tr>
+                            );
+                          })
                         )}
                       </tbody>
                     </table>
