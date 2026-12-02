@@ -1,8 +1,27 @@
 import React, { useEffect, useState } from 'react';
-import { Building2, ImagePlus, Mail, RotateCcw, ShieldCheck, Upload, Wallet } from 'lucide-react';
+import {
+  Building2,
+  CheckCircle2,
+  Download,
+  ImagePlus,
+  Mail,
+  RefreshCw,
+  RotateCcw,
+  Search,
+  ShieldCheck,
+  Trash2,
+  Upload,
+  Wallet,
+} from 'lucide-react';
 import { AdminOverviewResponse, api } from '../../lib/api';
 import { DEFAULT_BRAND_LOGO_URL, resolveBrandLogoUrl } from '../../lib/brandLogo';
-import { PublicPageKey, PublicUser } from '../../types/spm';
+import { DuesRecord, PublicPageKey, PublicUser } from '../../types/spm';
+
+function sanitizeCsvCell(value: string | number): string {
+  const raw = String(value ?? '');
+  const safe = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+  return `"${safe.replace(/"/g, '""')}"`;
+}
 
 interface AdminFinanceSystemProps {
   mode: 'keuangan' | 'pengaturan' | 'log';
@@ -29,11 +48,27 @@ export const AdminFinanceSystem: React.FC<AdminFinanceSystemProps> = ({
   onRefresh,
 }) => {
   // Finance state
+  const [finTab, setFinTab] = useState<'kas' | 'iuran'>('kas');
   const [finType, setFinType] = useState<'pemasukan' | 'pengeluaran'>('pemasukan');
   const [finCat, setFinCat] = useState('Iuran Anggota Payroll');
   const [finDesc, setFinDesc] = useState('');
   const [finAmount, setFinAmount] = useState('');
   const [finDate, setFinDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [finSearch, setFinSearch] = useState('');
+  const [finTypeFilter, setFinTypeFilter] = useState<'all' | 'pemasukan' | 'pengeluaran'>('all');
+  const [confirmDeleteFinId, setConfirmDeleteFinId] = useState<string | null>(null);
+
+  // Dues state
+  const [duesSearch, setDuesSearch] = useState('');
+  const [duesStatusFilter, setDuesStatusFilter] = useState<'Semua' | DuesRecord['status']>('Semua');
+  const [duesUserId, setDuesUserId] = useState('');
+  const [duesPeriod, setDuesPeriod] = useState(() =>
+    new Date().toLocaleDateString('id-ID', { month: 'long', year: 'numeric' })
+  );
+  const [duesAmount, setDuesAmount] = useState(String(data.settings.monthlyDuesAmount || 25000));
+  const [duesMethod, setDuesMethod] = useState<DuesRecord['method']>('Potong Gaji (Payroll)');
+  const [duesStatus, setDuesStatus] = useState<DuesRecord['status']>('Lunas');
+  const [confirmDeleteDuesId, setConfirmDeleteDuesId] = useState<string | null>(null);
 
   // Settings state
   const [orgName, setOrgName] = useState(data.settings.organizationName);
@@ -84,6 +119,8 @@ export const AdminFinanceSystem: React.FC<AdminFinanceSystemProps> = ({
   useEffect(() => {
     setSavedMsg('');
     setErrorMsg('');
+    setConfirmDeleteFinId(null);
+    setConfirmDeleteDuesId(null);
   }, [mode]);
 
   const toggleGuestPage = (key: PublicPageKey) => {
@@ -181,6 +218,20 @@ export const AdminFinanceSystem: React.FC<AdminFinanceSystemProps> = ({
       .reduce((s, f) => s + f.amount, 0);
     const balance = totalIncome - totalExpense;
 
+    const filteredFinance = data.financeEntries.filter((f) => {
+      if (finTypeFilter !== 'all' && f.type !== finTypeFilter) return false;
+      if (finSearch.trim()) {
+        const q = finSearch.trim().toLowerCase();
+        const hit =
+          f.category.toLowerCase().includes(q) ||
+          f.description.toLowerCase().includes(q) ||
+          f.recordedBy.toLowerCase().includes(q) ||
+          f.date.toLowerCase().includes(q);
+        if (!hit) return false;
+      }
+      return true;
+    });
+
     const handleAddFinance = async (e: React.FormEvent) => {
       e.preventDefault();
       setBusy(true);
@@ -205,13 +256,162 @@ export const AdminFinanceSystem: React.FC<AdminFinanceSystemProps> = ({
       }
     };
 
+    const handleDeleteFinance = async (id: string) => {
+      setBusy(true);
+      setErrorMsg('');
+      setSavedMsg('');
+      try {
+        await api.adminDeleteFinance(id);
+        setConfirmDeleteFinId(null);
+        setSavedMsg('Transaksi kas berhasil dihapus.');
+        await onRefresh();
+      } catch (err) {
+        setErrorMsg(err instanceof Error ? err.message : 'Gagal menghapus transaksi kas.');
+      } finally {
+        setBusy(false);
+      }
+    };
+
+    const handleExportFinanceCsv = () => {
+      const headers = ['Tanggal', 'Jenis', 'Kategori', 'Keterangan', 'Pencatat', 'Nominal (Rp)'];
+      const rows = filteredFinance.map((f) => [
+        f.date,
+        f.type === 'pemasukan' ? 'Pemasukan' : 'Pengeluaran',
+        f.category,
+        f.description,
+        f.recordedBy,
+        f.type === 'pemasukan' ? f.amount : -f.amount,
+      ]);
+      const lines = [headers, ...rows].map((row) => row.map((c) => sanitizeCsvCell(c)).join(','));
+      const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `kas-spm-${new Date().toISOString().slice(0, 10)}.csv`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    };
+
+    // Dues stats & handlers
+    const duesList = data.dues || [];
+    const lunasDues = duesList.filter((d) => d.status === 'Lunas');
+    const pendingDues = duesList.filter((d) => d.status === 'Menunggu Verifikasi');
+    const overdueDues = duesList.filter((d) => d.status === 'Tertunggak');
+    const totalCollectedDues = lunasDues.reduce((s, d) => s + d.amount, 0);
+
+    const eligibleMembers = data.users.filter((u) => u.role !== 'admin' && u.status === 'aktif');
+    const filteredDues = duesList.filter((d) => {
+      if (duesStatusFilter !== 'Semua' && d.status !== duesStatusFilter) return false;
+      if (duesSearch.trim()) {
+        const q = duesSearch.trim().toLowerCase();
+        if (!d.memberName.toLowerCase().includes(q) && !d.period.toLowerCase().includes(q)) return false;
+      }
+      return true;
+    });
+
+    const handleAutoGenerateDues = async () => {
+      setBusy(true);
+      setErrorMsg('');
+      setSavedMsg('');
+      try {
+        const res = await api.adminAutoSyncUsers('generate_dues');
+        setSavedMsg(`Sinkronisasi tagihan iuran periode ${res.period} selesai (${res.duesCreatedCount} tagihan baru dibuat).`);
+        await onRefresh();
+      } catch (err) {
+        setErrorMsg(err instanceof Error ? err.message : 'Gagal membuat tagihan iuran otomatis.');
+      } finally {
+        setBusy(false);
+      }
+    };
+
+    const handleCreateDues = async (e: React.FormEvent) => {
+      e.preventDefault();
+      if (!duesUserId) {
+        setErrorMsg('Pilih anggota terlebih dahulu.');
+        return;
+      }
+      setBusy(true);
+      setErrorMsg('');
+      setSavedMsg('');
+      try {
+        await api.adminCreateDues({
+          userId: duesUserId,
+          period: duesPeriod,
+          amount: Number(duesAmount),
+          method: duesMethod,
+          status: duesStatus,
+        });
+        setSavedMsg('Tagihan iuran anggota berhasil ditambahkan.');
+        await onRefresh();
+      } catch (err) {
+        setErrorMsg(err instanceof Error ? err.message : 'Gagal menambahkan catatan iuran.');
+      } finally {
+        setBusy(false);
+      }
+    };
+
+    const handleUpdateDuesStatus = async (id: string, status: DuesRecord['status']) => {
+      setBusy(true);
+      setErrorMsg('');
+      setSavedMsg('');
+      try {
+        await api.adminUpdateDues(id, { status });
+        setSavedMsg(`Status iuran diperbarui menjadi "${status}".`);
+        await onRefresh();
+      } catch (err) {
+        setErrorMsg(err instanceof Error ? err.message : 'Gagal memperbarui status iuran.');
+      } finally {
+        setBusy(false);
+      }
+    };
+
+    const handleDeleteDues = async (id: string) => {
+      setBusy(true);
+      setErrorMsg('');
+      setSavedMsg('');
+      try {
+        await api.adminDeleteDues(id);
+        setConfirmDeleteDuesId(null);
+        setSavedMsg('Catatan iuran berhasil dihapus.');
+        await onRefresh();
+      } catch (err) {
+        setErrorMsg(err instanceof Error ? err.message : 'Gagal menghapus catatan iuran.');
+      } finally {
+        setBusy(false);
+      }
+    };
+
     return (
       <div className="space-y-6">
-        <div>
-          <h1 className="text-xl font-bold text-slate-900">Manajemen Keuangan & Kas Serikat</h1>
-          <p className="text-sm text-slate-500">
-            Buku kas pemasukan iuran anggota, penyaluran dana solidaritas sosial, dan operasional sekretariat.
-          </p>
+        <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+          <div>
+            <h1 className="text-xl font-bold text-slate-900">Manajemen Keuangan & Iuran Anggota</h1>
+            <p className="text-sm text-slate-500">
+              Buku kas pemasukan iuran, dana solidaritas sosial, operasional sekretariat, serta verifikasi iuran bulanan anggota.
+            </p>
+          </div>
+          <div className="inline-flex rounded-lg border border-slate-200 bg-white p-1 self-start">
+            <button
+              type="button"
+              onClick={() => setFinTab('kas')}
+              className={`rounded-md px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                finTab === 'kas' ? 'bg-blue-900 text-white' : 'text-slate-600 hover:bg-slate-50'
+              }`}
+            >
+              Buku Kas Serikat
+            </button>
+            <button
+              type="button"
+              onClick={() => setFinTab('iuran')}
+              className={`rounded-md px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                finTab === 'iuran' ? 'bg-blue-900 text-white' : 'text-slate-600 hover:bg-slate-50'
+              }`}
+            >
+              Iuran Anggota ({duesList.length})
+            </button>
+          </div>
         </div>
 
         {savedMsg && (
@@ -225,89 +425,404 @@ export const AdminFinanceSystem: React.FC<AdminFinanceSystemProps> = ({
           </div>
         )}
 
-        <div className="grid grid-cols-1 divide-y sm:divide-y-0 sm:divide-x divide-slate-200 rounded-xl border border-slate-200 bg-white sm:grid-cols-3">
-          <div className="p-5">
-            <p className="text-xs text-slate-500">Total Pemasukan</p>
-            <p className="mt-1 font-mono text-2xl font-bold text-emerald-700 tabular-nums">
-              Rp {totalIncome.toLocaleString('id-ID')}
-            </p>
-          </div>
-          <div className="p-5">
-            <p className="text-xs text-slate-500">Total Pengeluaran</p>
-            <p className="mt-1 font-mono text-2xl font-bold text-red-700 tabular-nums">
-              Rp {totalExpense.toLocaleString('id-ID')}
-            </p>
-          </div>
-          <div className="p-5">
-            <p className="text-xs text-slate-500">Saldo Kas Bersih</p>
-            <p className="mt-1 font-mono text-2xl font-bold text-slate-900 tabular-nums">
-              Rp {balance.toLocaleString('id-ID')}
-            </p>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">
-          <form onSubmit={handleAddFinance} className="lg:col-span-4 space-y-3 rounded-xl border border-slate-200 bg-white p-6 self-start">
-            <h2 className="text-base font-bold text-slate-900">Catat Transaksi Kas</h2>
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => { setFinType('pemasukan'); setFinCat('Iuran Anggota Payroll'); }}
-                className={`rounded-lg border py-2 text-xs font-semibold ${
-                  finType === 'pemasukan' ? 'border-emerald-700 bg-emerald-50 text-emerald-800' : 'border-slate-200 text-slate-600'
-                }`}
-              >
-                Pemasukan
-              </button>
-              <button
-                type="button"
-                onClick={() => { setFinType('pengeluaran'); setFinCat('Dana Solidaritas Sosial'); }}
-                className={`rounded-lg border py-2 text-xs font-semibold ${
-                  finType === 'pengeluaran' ? 'border-red-700 bg-red-50 text-red-800' : 'border-slate-200 text-slate-600'
-                }`}
-              >
-                Pengeluaran
-              </button>
+        {finTab === 'kas' ? (
+          <>
+            <div className="grid grid-cols-1 divide-y sm:divide-y-0 sm:divide-x divide-slate-200 rounded-xl border border-slate-200 bg-white sm:grid-cols-3">
+              <div className="p-5">
+                <p className="text-xs text-slate-500">Total Pemasukan</p>
+                <p className="mt-1 font-mono text-2xl font-bold text-emerald-700 tabular-nums">
+                  Rp {totalIncome.toLocaleString('id-ID')}
+                </p>
+              </div>
+              <div className="p-5">
+                <p className="text-xs text-slate-500">Total Pengeluaran</p>
+                <p className="mt-1 font-mono text-2xl font-bold text-red-700 tabular-nums">
+                  Rp {totalExpense.toLocaleString('id-ID')}
+                </p>
+              </div>
+              <div className="p-5">
+                <p className="text-xs text-slate-500">Saldo Kas Bersih</p>
+                <p className="mt-1 font-mono text-2xl font-bold text-slate-900 tabular-nums">
+                  Rp {balance.toLocaleString('id-ID')}
+                </p>
+              </div>
             </div>
-            <input type="date" value={finDate} onChange={(e) => setFinDate(e.target.value)} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
-            <input type="text" required value={finCat} onChange={(e) => setFinCat(e.target.value)} placeholder="Kategori Pos Anggaran" className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
-            <input type="number" required min={1000} value={finAmount} onChange={(e) => setFinAmount(e.target.value)} placeholder="Nominal (Rp)" className="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm" />
-            <textarea rows={3} required value={finDesc} onChange={(e) => setFinDesc(e.target.value)} placeholder="Uraian transaksi..." className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
-            <button type="submit" disabled={busy} className="w-full rounded-lg bg-blue-900 py-2.5 text-sm font-semibold text-white">
-              Simpan Transaksi
-            </button>
-          </form>
 
-          <div className="lg:col-span-8 overflow-hidden rounded-xl border border-slate-200 bg-white">
-            <table className="w-full text-left text-sm">
-              <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
-                <tr>
-                  <th className="px-4 py-3">Tanggal</th>
-                  <th className="px-4 py-3">Keterangan & Kategori</th>
-                  <th className="px-4 py-3">Pencatat</th>
-                  <th className="px-4 py-3 text-right">Nominal</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {data.financeEntries.map((f) => (
-                  <tr key={f.id}>
-                    <td className="px-4 py-3 font-mono text-xs text-slate-500 tabular-nums">{f.date}</td>
-                    <td className="px-4 py-3">
-                      <p className="font-semibold text-slate-900">{f.category}</p>
-                      <p className="text-xs text-slate-600">{f.description}</p>
-                    </td>
-                    <td className="px-4 py-3 text-xs text-slate-600">{f.recordedBy}</td>
-                    <td className={`px-4 py-3 text-right font-mono font-semibold tabular-nums ${
-                      f.type === 'pemasukan' ? 'text-emerald-700' : 'text-red-700'
-                    }`}>
-                      {f.type === 'pemasukan' ? '+' : '-'} Rp {f.amount.toLocaleString('id-ID')}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">
+              <form onSubmit={handleAddFinance} className="lg:col-span-4 space-y-3 rounded-xl border border-slate-200 bg-white p-6 self-start">
+                <h2 className="text-base font-bold text-slate-900">Catat Transaksi Kas</h2>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => { setFinType('pemasukan'); setFinCat('Iuran Anggota Payroll'); }}
+                    className={`rounded-lg border py-2 text-xs font-semibold ${
+                      finType === 'pemasukan' ? 'border-emerald-700 bg-emerald-50 text-emerald-800' : 'border-slate-200 text-slate-600'
+                    }`}
+                  >
+                    Pemasukan
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setFinType('pengeluaran'); setFinCat('Dana Solidaritas Sosial'); }}
+                    className={`rounded-lg border py-2 text-xs font-semibold ${
+                      finType === 'pengeluaran' ? 'border-red-700 bg-red-50 text-red-800' : 'border-slate-200 text-slate-600'
+                    }`}
+                  >
+                    Pengeluaran
+                  </button>
+                </div>
+                <input type="date" required value={finDate} onChange={(e) => setFinDate(e.target.value)} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+                <input type="text" required value={finCat} onChange={(e) => setFinCat(e.target.value)} placeholder="Kategori Pos Anggaran" className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+                <input type="number" required min={1000} value={finAmount} onChange={(e) => setFinAmount(e.target.value)} placeholder="Nominal (Rp)" className="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm" />
+                <textarea rows={3} required value={finDesc} onChange={(e) => setFinDesc(e.target.value)} placeholder="Uraian transaksi..." className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+                <button type="submit" disabled={busy} className="w-full rounded-lg bg-blue-900 py-2.5 text-sm font-semibold text-white hover:bg-blue-950 disabled:opacity-50">
+                  Simpan Transaksi
+                </button>
+              </form>
+
+              <div className="lg:col-span-8 space-y-3">
+                <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-3.5 sm:flex-row sm:items-center">
+                  <div className="relative flex-1">
+                    <Search className="pointer-events-none absolute top-2.5 left-3 h-4 w-4 text-slate-400" />
+                    <input
+                      type="text"
+                      value={finSearch}
+                      onChange={(e) => setFinSearch(e.target.value)}
+                      placeholder="Cari kategori, uraian, atau pencatat..."
+                      className="w-full rounded-lg border border-slate-300 py-1.5 pr-3 pl-9 text-xs focus:border-blue-900 focus:outline-hidden"
+                    />
+                  </div>
+                  <select
+                    value={finTypeFilter}
+                    onChange={(e) => setFinTypeFilter(e.target.value as 'all' | 'pemasukan' | 'pengeluaran')}
+                    className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs focus:border-blue-900 focus:outline-hidden"
+                  >
+                    <option value="all">Semua Jenis</option>
+                    <option value="pemasukan">Pemasukan</option>
+                    <option value="pengeluaran">Pengeluaran</option>
+                  </select>
+                  <button
+                    type="button"
+                    onClick={handleExportFinanceCsv}
+                    className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    Ekspor CSV
+                  </button>
+                </div>
+
+                <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-sm">
+                      <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
+                        <tr>
+                          <th className="px-4 py-3">Tanggal</th>
+                          <th className="px-4 py-3">Keterangan & Kategori</th>
+                          <th className="px-4 py-3">Pencatat</th>
+                          <th className="px-4 py-3 text-right">Nominal</th>
+                          <th className="px-4 py-3 text-right">Aksi</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {filteredFinance.length === 0 ? (
+                          <tr>
+                            <td colSpan={5} className="px-4 py-8 text-center text-xs text-slate-500">
+                              Belum ada transaksi kas yang sesuai dengan filter.
+                            </td>
+                          </tr>
+                        ) : (
+                          filteredFinance.map((f) => (
+                            <tr key={f.id}>
+                              <td className="px-4 py-3 font-mono text-xs text-slate-500 tabular-nums whitespace-nowrap">{f.date}</td>
+                              <td className="px-4 py-3">
+                                <p className="font-semibold text-slate-900">{f.category}</p>
+                                <p className="text-xs text-slate-600">{f.description}</p>
+                              </td>
+                              <td className="px-4 py-3 text-xs text-slate-600">{f.recordedBy}</td>
+                              <td className={`px-4 py-3 text-right font-mono font-semibold tabular-nums whitespace-nowrap ${
+                                f.type === 'pemasukan' ? 'text-emerald-700' : 'text-red-700'
+                              }`}>
+                                {f.type === 'pemasukan' ? '+' : '-'} Rp {f.amount.toLocaleString('id-ID')}
+                              </td>
+                              <td className="px-4 py-3 text-right whitespace-nowrap">
+                                {confirmDeleteFinId === f.id ? (
+                                  <div className="inline-flex items-center gap-1">
+                                    <button
+                                      type="button"
+                                      disabled={busy}
+                                      onClick={() => handleDeleteFinance(f.id)}
+                                      className="rounded bg-red-600 px-2 py-1 text-[11px] font-semibold text-white hover:bg-red-700 disabled:opacity-50"
+                                    >
+                                      Yakin
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setConfirmDeleteFinId(null)}
+                                      className="rounded border border-slate-200 px-2 py-1 text-[11px] font-medium text-slate-600"
+                                    >
+                                      Batal
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDeleteFinId(f.id)}
+                                    title="Hapus Transaksi Kas"
+                                    className="rounded border border-red-200 p-1.5 text-red-700 hover:bg-red-50"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                  </button>
+                                )}
+                              </td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </>
+        ) : (
+          <div className="space-y-6">
+            {/* KPI Iuran */}
+            <div className="grid grid-cols-1 divide-y sm:divide-y-0 sm:divide-x divide-slate-200 rounded-xl border border-slate-200 bg-white sm:grid-cols-3">
+              <div className="p-5">
+                <p className="text-xs text-slate-500">Iuran Lunas ({lunasDues.length} catatan)</p>
+                <p className="mt-1 font-mono text-2xl font-bold text-emerald-700 tabular-nums">
+                  Rp {totalCollectedDues.toLocaleString('id-ID')}
+                </p>
+              </div>
+              <div className="p-5">
+                <p className="text-xs text-slate-500">Menunggu Verifikasi</p>
+                <p className="mt-1 font-mono text-2xl font-bold text-amber-700 tabular-nums">
+                  {pendingDues.length} Tagihan
+                </p>
+              </div>
+              <div className="p-5">
+                <p className="text-xs text-slate-500">Status Tertunggak</p>
+                <p className="mt-1 font-mono text-2xl font-bold text-red-700 tabular-nums">
+                  {overdueDues.length} Tagihan
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">
+              <form onSubmit={handleCreateDues} className="lg:col-span-4 space-y-3 rounded-xl border border-slate-200 bg-white p-6 self-start">
+                <h2 className="text-base font-bold text-slate-900">Catat Tagihan Iuran Manual</h2>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-700">Anggota</label>
+                  <select
+                    required
+                    value={duesUserId}
+                    onChange={(e) => setDuesUserId(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                  >
+                    <option value="">-- Pilih Anggota Aktif --</option>
+                    {eligibleMembers.map((u) => (
+                      <option key={u.id} value={u.id}>
+                        {u.memberId} · {u.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-700">Periode Tagihan</label>
+                  <input
+                    type="text"
+                    required
+                    value={duesPeriod}
+                    onChange={(e) => setDuesPeriod(e.target.value)}
+                    placeholder="Contoh: Desember 2026"
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-700">Nominal (Rp)</label>
+                  <input
+                    type="number"
+                    required
+                    min={1000}
+                    value={duesAmount}
+                    onChange={(e) => setDuesAmount(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-xs"
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-slate-700">Metode</label>
+                    <select
+                      value={duesMethod}
+                      onChange={(e) => setDuesMethod(e.target.value as DuesRecord['method'])}
+                      className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs"
+                    >
+                      <option value="Potong Gaji (Payroll)">Potong Gaji (Payroll)</option>
+                      <option value="Transfer Rekening SPM">Transfer Rekening SPM</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-slate-700">Status</label>
+                    <select
+                      value={duesStatus}
+                      onChange={(e) => setDuesStatus(e.target.value as DuesRecord['status'])}
+                      className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs"
+                    >
+                      <option value="Lunas">Lunas</option>
+                      <option value="Menunggu Verifikasi">Menunggu Verifikasi</option>
+                      <option value="Tertunggak">Tertunggak</option>
+                    </select>
+                  </div>
+                </div>
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="w-full rounded-lg bg-blue-900 py-2.5 text-xs font-semibold text-white hover:bg-blue-950 disabled:opacity-50"
+                >
+                  Simpan Tagihan Iuran
+                </button>
+              </form>
+
+              <div className="lg:col-span-8 space-y-3">
+                <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-3.5 sm:flex-row sm:items-center">
+                  <div className="relative flex-1">
+                    <Search className="pointer-events-none absolute top-2.5 left-3 h-4 w-4 text-slate-400" />
+                    <input
+                      type="text"
+                      value={duesSearch}
+                      onChange={(e) => setDuesSearch(e.target.value)}
+                      placeholder="Cari nama anggota atau periode..."
+                      className="w-full rounded-lg border border-slate-300 py-1.5 pr-3 pl-9 text-xs focus:border-blue-900 focus:outline-hidden"
+                    />
+                  </div>
+                  <select
+                    value={duesStatusFilter}
+                    onChange={(e) => setDuesStatusFilter(e.target.value as 'Semua' | DuesRecord['status'])}
+                    className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs focus:border-blue-900 focus:outline-hidden"
+                  >
+                    <option value="Semua">Semua Status</option>
+                    <option value="Lunas">Lunas</option>
+                    <option value="Menunggu Verifikasi">Menunggu Verifikasi</option>
+                    <option value="Tertunggak">Tertunggak</option>
+                  </select>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={handleAutoGenerateDues}
+                    className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-50 whitespace-nowrap"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" />
+                    Buat Tagihan Bulan Ini
+                  </button>
+                </div>
+
+                <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-sm">
+                      <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
+                        <tr>
+                          <th className="px-4 py-3">Anggota</th>
+                          <th className="px-4 py-3">Periode & Metode</th>
+                          <th className="px-4 py-3 text-right">Nominal</th>
+                          <th className="px-4 py-3">Status</th>
+                          <th className="px-4 py-3 text-right">Aksi</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {filteredDues.length === 0 ? (
+                          <tr>
+                            <td colSpan={5} className="px-4 py-8 text-center text-xs text-slate-500">
+                              Tidak ada catatan iuran anggota yang sesuai.
+                            </td>
+                          </tr>
+                        ) : (
+                          filteredDues.map((d) => (
+                            <tr key={d.id}>
+                              <td className="px-4 py-3 text-xs font-semibold text-slate-900">{d.memberName}</td>
+                              <td className="px-4 py-3 text-xs">
+                                <p className="font-medium text-slate-800">{d.period}</p>
+                                <p className="text-slate-500">{d.method}{d.paidAt ? ` · Lunas ${d.paidAt}` : ''}</p>
+                              </td>
+                              <td className="px-4 py-3 text-right font-mono text-xs font-semibold text-slate-900 tabular-nums whitespace-nowrap">
+                                Rp {d.amount.toLocaleString('id-ID')}
+                              </td>
+                              <td className="px-4 py-3 text-xs font-semibold whitespace-nowrap">
+                                <span
+                                  className={
+                                    d.status === 'Lunas'
+                                      ? 'text-emerald-700'
+                                      : d.status === 'Menunggu Verifikasi'
+                                        ? 'text-amber-700'
+                                        : 'text-red-700'
+                                  }
+                                >
+                                  {d.status}
+                                </span>
+                              </td>
+                              <td className="px-4 py-3 text-right whitespace-nowrap">
+                                <div className="inline-flex items-center gap-1.5">
+                                  {d.status !== 'Lunas' && (
+                                    <button
+                                      type="button"
+                                      disabled={busy}
+                                      onClick={() => handleUpdateDuesStatus(d.id, 'Lunas')}
+                                      className="inline-flex items-center gap-1 rounded border border-emerald-200 px-2 py-1 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-50 disabled:opacity-50"
+                                    >
+                                      <CheckCircle2 className="h-3 w-3" />
+                                      Lunas
+                                    </button>
+                                  )}
+                                  {d.status !== 'Tertunggak' && (
+                                    <button
+                                      type="button"
+                                      disabled={busy}
+                                      onClick={() => handleUpdateDuesStatus(d.id, 'Tertunggak')}
+                                      className="rounded border border-amber-200 px-2 py-1 text-[11px] font-medium text-amber-800 hover:bg-amber-50 disabled:opacity-50"
+                                    >
+                                      Tunggak
+                                    </button>
+                                  )}
+                                  {confirmDeleteDuesId === d.id ? (
+                                    <>
+                                      <button
+                                        type="button"
+                                        disabled={busy}
+                                        onClick={() => handleDeleteDues(d.id)}
+                                        className="rounded bg-red-600 px-2 py-1 text-[11px] font-semibold text-white hover:bg-red-700 disabled:opacity-50"
+                                      >
+                                        Yakin
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => setConfirmDeleteDuesId(null)}
+                                        className="rounded border border-slate-200 px-2 py-1 text-[11px] font-medium text-slate-600"
+                                      >
+                                        Batal
+                                      </button>
+                                    </>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      onClick={() => setConfirmDeleteDuesId(d.id)}
+                                      title="Hapus Catatan Iuran"
+                                      className="rounded border border-red-200 p-1 text-red-700 hover:bg-red-50"
+                                    >
+                                      <Trash2 className="h-3.5 w-3.5" />
+                                    </button>
+                                  )}
+                                </div>
+                              </td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            </div>
           </div>
-        </div>
+        )}
       </div>
     );
   }

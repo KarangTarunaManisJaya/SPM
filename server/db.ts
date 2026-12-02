@@ -135,7 +135,9 @@ export function verifyPassword(password: string, stored: string): boolean {
       return false;
     }
   }
-  return stored === password;
+  const expectedDigest = crypto.createHash('sha256').update(stored).digest();
+  const actualDigest = crypto.createHash('sha256').update(password).digest();
+  return crypto.timingSafeEqual(expectedDigest, actualDigest);
 }
 
 function migrateUserPasswords(db: SpmDatabase): boolean {
@@ -800,7 +802,7 @@ export function appendAuditLog(
   target: string
 ): void {
   db.auditLogs.unshift({
-    id: `log-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+    id: `log-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
     timestamp: formatNow(),
     actorName,
     actorRole,
@@ -820,7 +822,7 @@ export function appendLoginLog(
     db.loginLogs = [];
   }
   db.loginLogs.unshift({
-    id: `llog-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+    id: `llog-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
     timestamp: formatNow(),
     ...entry,
   });

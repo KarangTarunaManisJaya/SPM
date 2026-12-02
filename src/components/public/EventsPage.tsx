@@ -82,6 +82,21 @@ export const EventsPage: React.FC<EventsPageProps> = ({
     }
   };
 
+  const handleMemberUnregister = async (evt: UnionEvent) => {
+    if (!currentUser) return;
+    setFeedback(null);
+    setSubmitting(true);
+    try {
+      const res = await api.unregisterEvent(evt.id);
+      onEventUpdated(res.event);
+      setFeedback({ type: 'ok', text: `Pendaftaran Anda pada "${evt.title}" telah dibatalkan.` });
+    } catch (err) {
+      setFeedback({ type: 'err', text: err instanceof Error ? err.message : 'Gagal membatalkan pendaftaran.' });
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   const [calYearNum, calMonthNum] = calMonth.split('-').map(Number);
   const daysInMonth = new Date(calYearNum, calMonthNum, 0).getDate();
   const jsWeekday = new Date(calYearNum, calMonthNum - 1, 1).getDay(); // 0=Sun..6=Sat
@@ -237,10 +252,22 @@ export const EventsPage: React.FC<EventsPageProps> = ({
                   </div>
 
                   {isRegistered ? (
-                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700">
-                      <Check className="h-4 w-4" />
-                      Terdaftar
-                    </span>
+                    <div className="flex items-center gap-2.5">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700">
+                        <Check className="h-4 w-4" />
+                        Terdaftar
+                      </span>
+                      {!isClosed && (
+                        <button
+                          type="button"
+                          disabled={submitting}
+                          onClick={() => handleMemberUnregister(evt)}
+                          className="rounded-lg border border-red-200 px-2.5 py-1 text-xs font-medium text-red-700 hover:bg-red-50 disabled:opacity-50"
+                        >
+                          Batalkan
+                        </button>
+                      )}
+                    </div>
                   ) : (
                     <button
                       type="button"

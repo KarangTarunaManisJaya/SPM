@@ -7,13 +7,13 @@ export function resolveBrandLogoUrl(rawLogoUrl?: string | null): string {
   if (!cleaned) {
     return assetUrl(DEFAULT_BRAND_LOGO_URL);
   }
-  if (/^data:image\/(png|jpeg|jpg|webp|gif);base64,/i.test(cleaned)) {
+  if (/^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(cleaned)) {
     return cleaned;
   }
-  if (/^https?:\/\//i.test(cleaned)) {
+  if (/^https?:\/\//i.test(cleaned) && cleaned.length <= 2048) {
     return cleaned;
   }
-  if (cleaned.startsWith('/') || cleaned.startsWith('./')) {
+  if ((cleaned.startsWith('/') && !cleaned.startsWith('//')) || cleaned.startsWith('./')) {
     return assetUrl(cleaned);
   }
   return assetUrl(DEFAULT_BRAND_LOGO_URL);

@@ -258,6 +258,11 @@ export const api = {
       body: JSON.stringify(guest || {}),
     }),
 
+  unregisterEvent: (eventId: string) =>
+    request<{ event: UnionEvent }>(`/api/public/events/${eventId}/register`, {
+      method: 'DELETE',
+    }),
+
   sendContact: (payload: { name: string; email: string; department: string; subject: string; message: string }) =>
     request<{ message: ContactMessage }>('/api/public/contact', {
       method: 'POST',
@@ -272,6 +277,17 @@ export const api = {
       method: 'PUT',
       body: JSON.stringify(payload),
     }),
+
+  changePassword: async (payload: { currentPassword: string; newPassword: string }) => {
+    const res = await request<{ ok: boolean; token?: string }>('/api/portal/password', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    });
+    if (res.token) {
+      setStoredToken(res.token);
+    }
+    return res;
+  },
 
   submitAspiration: (payload: { departmentId: string; title: string; content: string; isAnonymous: boolean }) =>
     request<{ aspiration: Aspiration }>('/api/portal/aspirations', {
@@ -321,6 +337,14 @@ export const api = {
       body: JSON.stringify({ content }),
     }),
 
+  deleteForumThread: (threadId: string) =>
+    request<{ ok: boolean }>(`/api/portal/forum/${threadId}`, { method: 'DELETE' }),
+
+  markAllNotificationsRead: () =>
+    request<{ ok: boolean; markedCount: number }>('/api/portal/notifications/read-all', {
+      method: 'POST',
+    }),
+
   markNotificationRead: (id: string) =>
     request<{ ok: boolean }>(`/api/portal/notifications/${id}/read`, { method: 'POST' }),
 
@@ -361,7 +385,12 @@ export const api = {
   getAdminOverview: () => request<AdminOverviewResponse>('/api/admin/overview'),
 
   adminCreateUser: (payload: Record<string, unknown>) =>
-    request<{ user: PublicUser }>('/api/admin/users', { method: 'POST', body: JSON.stringify(payload) }),
+    request<{
+      user: PublicUser;
+      createdDues?: boolean;
+      createdNotification?: boolean;
+      createdOfficer?: boolean;
+    }>('/api/admin/users', { method: 'POST', body: JSON.stringify(payload) }),
 
   adminUpdateUser: (id: string, payload: Record<string, unknown>) =>
     request<{ user: PublicUser }>(`/api/admin/users/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),
@@ -379,14 +408,30 @@ export const api = {
     userIds: string[];
     status?: 'aktif' | 'nonaktif' | 'pending';
     departmentId?: string;
+    shift?: PublicUser['shift'];
   }) =>
     request<{ updatedCount: number; skippedSelf: boolean; users: PublicUser[] }>(
       '/api/admin/users/bulk',
       { method: 'POST', body: JSON.stringify(payload) }
     ),
 
+  adminAutoSyncUsers: (action: 'verify_pending' | 'generate_dues' | 'fill_usernames' | 'sync_all') =>
+    request<{
+      action: string;
+      period: string;
+      verifiedCount: number;
+      duesCreatedCount: number;
+      usernamesFilledCount: number;
+    }>('/api/admin/users/auto-sync', {
+      method: 'POST',
+      body: JSON.stringify({ action }),
+    }),
+
   adminCreateOfficer: (payload: Record<string, unknown>) =>
     request<{ officer: OrgOfficer }>('/api/admin/officers', { method: 'POST', body: JSON.stringify(payload) }),
+
+  adminUpdateOfficer: (id: string, payload: Record<string, unknown>) =>
+    request<{ officer: OrgOfficer }>(`/api/admin/officers/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),
 
   adminDeleteOfficer: (id: string) =>
     request<{ ok: boolean }>(`/api/admin/officers/${id}`, { method: 'DELETE' }),
@@ -397,11 +442,23 @@ export const api = {
   adminUpdateDepartment: (id: string, payload: Record<string, unknown>) =>
     request<{ department: Department }>(`/api/admin/departments/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),
 
+  adminDeleteDepartment: (id: string) =>
+    request<{ ok: boolean }>(`/api/admin/departments/${id}`, { method: 'DELETE' }),
+
   adminUpdateAspiration: (id: string, payload: { status: string; officialResponse: string }) =>
     request<{ aspiration: Aspiration }>(`/api/admin/aspirations/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),
 
+  adminDeleteAspiration: (id: string) =>
+    request<{ ok: boolean }>(`/api/admin/aspirations/${id}`, { method: 'DELETE' }),
+
   adminUpdateComplaint: (id: string, payload: { status: string; assignedOfficer?: string; resolutionNotes?: string }) =>
     request<{ complaint: Complaint }>(`/api/admin/complaints/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),
+
+  adminUpdateConsultationStatus: (id: string, status: Consultation['status']) =>
+    request<{ consultation: Consultation }>(`/api/admin/consultations/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify({ status }),
+    }),
 
   adminCreatePoll: (payload: {
     title: string;
@@ -450,6 +507,20 @@ export const api = {
     quota: number;
   }) => request<{ event: UnionEvent }>('/api/admin/events', { method: 'POST', body: JSON.stringify(payload) }),
 
+  adminUpdateEvent: (
+    id: string,
+    payload: {
+      title?: string;
+      category?: EventCategory;
+      date?: string;
+      time?: string;
+      location?: string;
+      description?: string;
+      quota?: number;
+      status?: UnionEvent['status'];
+    }
+  ) => request<{ event: UnionEvent }>(`/api/admin/events/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),
+
   adminDeleteEvent: (id: string) =>
     request<{ ok: boolean }>(`/api/admin/events/${id}`, { method: 'DELETE' }),
 
@@ -465,11 +536,26 @@ export const api = {
   adminCreateAnnouncement: (payload: { title: string; content: string; priority: 'penting' | 'reguler' }) =>
     request<{ announcement: Announcement }>('/api/admin/announcements', { method: 'POST', body: JSON.stringify(payload) }),
 
+  adminUpdateAnnouncement: (
+    id: string,
+    payload: { title?: string; content?: string; priority?: 'penting' | 'reguler'; active?: boolean }
+  ) =>
+    request<{ announcement: Announcement }>(`/api/admin/announcements/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+
   adminToggleAnnouncement: (id: string, active: boolean) =>
     request<{ announcement: Announcement }>(`/api/admin/announcements/${id}`, { method: 'PUT', body: JSON.stringify({ active }) }),
 
+  adminDeleteAnnouncement: (id: string) =>
+    request<{ ok: boolean }>(`/api/admin/announcements/${id}`, { method: 'DELETE' }),
+
   adminCreateDocument: (payload: Record<string, unknown>) =>
     request<{ document: UnionDocument }>('/api/admin/documents', { method: 'POST', body: JSON.stringify(payload) }),
+
+  adminUpdateDocument: (id: string, payload: Record<string, unknown>) =>
+    request<{ document: UnionDocument }>(`/api/admin/documents/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),
 
   adminDeleteDocument: (id: string) =>
     request<{ ok: boolean }>(`/api/admin/documents/${id}`, { method: 'DELETE' }),
@@ -504,6 +590,40 @@ export const api = {
 
   adminCreateFinance: (payload: { date: string; type: 'pemasukan' | 'pengeluaran'; category: string; description: string; amount: number }) =>
     request<{ entry: FinanceEntry }>('/api/admin/finance', { method: 'POST', body: JSON.stringify(payload) }),
+
+  adminDeleteFinance: (id: string) =>
+    request<{ ok: boolean }>(`/api/admin/finance/${id}`, { method: 'DELETE' }),
+
+  adminCreateDues: (payload: {
+    userId: string;
+    period: string;
+    amount: number;
+    method: DuesRecord['method'];
+    status: DuesRecord['status'];
+    paidAt?: string;
+  }) => request<{ dues: DuesRecord }>('/api/admin/dues', { method: 'POST', body: JSON.stringify(payload) }),
+
+  adminUpdateDues: (
+    id: string,
+    payload: {
+      status?: DuesRecord['status'];
+      method?: DuesRecord['method'];
+      amount?: number;
+      paidAt?: string;
+    }
+  ) => request<{ dues: DuesRecord }>(`/api/admin/dues/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),
+
+  adminDeleteDues: (id: string) =>
+    request<{ ok: boolean }>(`/api/admin/dues/${id}`, { method: 'DELETE' }),
+
+  adminUpdateContactMessage: (id: string, status: ContactMessage['status']) =>
+    request<{ message: ContactMessage }>(`/api/admin/contact-messages/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify({ status }),
+    }),
+
+  adminDeleteContactMessage: (id: string) =>
+    request<{ ok: boolean }>(`/api/admin/contact-messages/${id}`, { method: 'DELETE' }),
 
   adminUpdateSettings: (payload: Partial<SystemSettings>) =>
     request<{ settings: SystemSettings }>('/api/admin/settings', { method: 'PUT', body: JSON.stringify(payload) }),

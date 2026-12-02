@@ -74,7 +74,16 @@ async function startServer() {
     isAlive?: boolean;
   }
 
+  const MAX_WS_CLIENTS = 100;
   wss.on('connection', (socket: AliveWebSocket) => {
+    if (wss.clients.size > MAX_WS_CLIENTS) {
+      try {
+        socket.close(1013, 'Server real-time sibuk');
+      } catch {
+        // ignore close error
+      }
+      return;
+    }
     socket.isAlive = true;
     socket.on('pong', () => {
       socket.isAlive = true;

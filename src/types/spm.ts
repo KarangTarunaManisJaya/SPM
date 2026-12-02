@@ -242,11 +242,20 @@ export interface ForumThread {
   replies: ForumReply[];
 }
 
+export type DocumentStatus = 'Berlaku' | 'Draf' | 'Arsip';
+
 export interface UnionDocument {
   id: string;
   title: string;
   category: 'AD/ART' | 'PKB' | 'Peraturan Perusahaan' | 'Notulen Rapat' | 'Formulir Advokasi';
   version: string;
+  documentNumber?: string;
+  effectiveDate?: string;
+  issuer?: string;
+  status?: DocumentStatus;
+  tags?: string[];
+  attachmentUrl?: string;
+  attachmentName?: string;
   updatedAt: string;
   fileSize: string;
   summary: string;

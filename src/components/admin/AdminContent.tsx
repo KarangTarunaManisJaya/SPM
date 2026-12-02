@@ -33,10 +33,13 @@ import {
   ShieldCheck,
   RefreshCw,
   Calendar,
+  Filter,
+  Tag,
 } from 'lucide-react';
 import { AdminOverviewResponse, api } from '../../lib/api';
-import { safeHrefUrl } from '../../lib/assetUrl';
+import { safeHrefUrl, safeImageUrl } from '../../lib/assetUrl';
 import {
+  DocumentStatus,
   EventCategory,
   MediaAsset,
   NewsArticle,
@@ -44,6 +47,7 @@ import {
   NewsCategory,
   Poll,
   PollCategory,
+  UnionDocument,
 } from '../../types/spm';
 
 const POLL_CATEGORIES: PollCategory[] = [
@@ -53,6 +57,16 @@ const POLL_CATEGORIES: PollCategory[] = [
   'Musyawarah & Agenda',
   'Umum',
 ];
+
+const DOCUMENT_CATEGORIES: UnionDocument['category'][] = [
+  'AD/ART',
+  'PKB',
+  'Peraturan Perusahaan',
+  'Notulen Rapat',
+  'Formulir Advokasi',
+];
+
+const DOCUMENT_STATUSES: DocumentStatus[] = ['Berlaku', 'Draf', 'Arsip'];
 
 function sanitizeCsvCell(value: string | number): string {
   const raw = String(value ?? '');
@@ -93,6 +107,7 @@ export const AdminContent: React.FC<AdminContentProps> = ({ mode, data, onRefres
   const [confirmDeletePollId, setConfirmDeletePollId] = useState<string | null>(null);
 
   // Event
+  const [editingEventId, setEditingEventId] = useState<string | null>(null);
   const [evTitle, setEvTitle] = useState('');
   const [evCat, setEvCat] = useState<EventCategory>('Rapat Anggota');
   const [evDate, setEvDate] = useState('2026-12-20');
@@ -100,13 +115,41 @@ export const AdminContent: React.FC<AdminContentProps> = ({ mode, data, onRefres
   const [evLoc, setEvLoc] = useState('Aula Gedung Diklat');
   const [evQuota, setEvQuota] = useState(100);
   const [evDesc, setEvDesc] = useState('');
+  const [evStatus, setEvStatus] = useState<'terbuka' | 'penuh' | 'selesai'>('terbuka');
+  const [evSearch, setEvSearch] = useState('');
+  const [evCatFilter, setEvCatFilter] = useState<'Semua' | EventCategory>('Semua');
+  const [inspectEventId, setInspectEventId] = useState<string | null>(null);
+  const [confirmDeleteEventId, setConfirmDeleteEventId] = useState<string | null>(null);
 
-  // Document
+  // Document (detailed management & filters)
+  const [editingDocId, setEditingDocId] = useState<string | null>(null);
   const [docTitle, setDocTitle] = useState('');
-  const [docCat, setDocCat] = useState('Notulen Rapat');
+  const [docCat, setDocCat] = useState<UnionDocument['category']>('Notulen Rapat');
   const [docVer, setDocVer] = useState('v1.0');
+  const [docNumber, setDocNumber] = useState('');
+  const [docEffectiveDate, setDocEffectiveDate] = useState(() =>
+    new Date().toISOString().slice(0, 10)
+  );
+  const [docIssuer, setDocIssuer] = useState('');
+  const [docStatus, setDocStatus] = useState<DocumentStatus>('Berlaku');
+  const [docFileSize, setDocFileSize] = useState('540 KB');
   const [docSum, setDocSum] = useState('');
+  const [docContentPreview, setDocContentPreview] = useState('');
+  const [docTagsInput, setDocTagsInput] = useState('');
+  const [docAttachmentUrl, setDocAttachmentUrl] = useState('');
+  const [docAttachmentName, setDocAttachmentName] = useState('');
   const [docMemberOnly, setDocMemberOnly] = useState(true);
+
+  const [docSearch, setDocSearch] = useState('');
+  const [docFilterCat, setDocFilterCat] = useState<'Semua' | UnionDocument['category']>('Semua');
+  const [docFilterStatus, setDocFilterStatus] = useState<'all' | DocumentStatus>('all');
+  const [docFilterAccess, setDocFilterAccess] = useState<'all' | 'member' | 'public'>('all');
+  const [docFilterAttachment, setDocFilterAttachment] = useState<'all' | 'with' | 'without'>('all');
+  const [docFilterDateFrom, setDocFilterDateFrom] = useState('');
+  const [docFilterDateTo, setDocFilterDateTo] = useState('');
+  const [docSortBy, setDocSortBy] = useState<'newest' | 'oldest' | 'title' | 'category'>('newest');
+  const [docPreviewModal, setDocPreviewModal] = useState<UnionDocument | null>(null);
+  const [confirmDeleteDocId, setConfirmDeleteDocId] = useState<string | null>(null);
 
   // News (detailed management)
   const [editingNewsId, setEditingNewsId] = useState<string | null>(null);
@@ -151,9 +194,13 @@ export const AdminContent: React.FC<AdminContentProps> = ({ mode, data, onRefres
   const [copiedMediaId, setCopiedMediaId] = useState<string | null>(null);
 
   // Announcement
+  const [editingAnnId, setEditingAnnId] = useState<string | null>(null);
   const [annTitle, setAnnTitle] = useState('');
   const [annContent, setAnnContent] = useState('');
   const [annPriority, setAnnPriority] = useState<'penting' | 'reguler'>('penting');
+  const [annSearch, setAnnSearch] = useState('');
+  const [annStatusFilter, setAnnStatusFilter] = useState<'all' | 'active' | 'archived'>('all');
+  const [confirmDeleteAnnId, setConfirmDeleteAnnId] = useState<string | null>(null);
 
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
@@ -167,6 +214,11 @@ export const AdminContent: React.FC<AdminContentProps> = ({ mode, data, onRefres
     setConfirmResetPollId(null);
     setConfirmDeletePollId(null);
     setExpandedVoterPollId(null);
+    setConfirmDeleteDocId(null);
+    setDocPreviewModal(null);
+    setConfirmDeleteEventId(null);
+    setInspectEventId(null);
+    setConfirmDeleteAnnId(null);
   }, [mode]);
 
   const formatFileSize = (bytes: number): string => {
@@ -1064,38 +1116,145 @@ export const AdminContent: React.FC<AdminContentProps> = ({ mode, data, onRefres
   }
 
   if (mode === 'kegiatan') {
-    const handleCreateEvent = async (e: React.FormEvent) => {
+    const resetEventForm = () => {
+      setEditingEventId(null);
+      setEvTitle('');
+      setEvCat('Rapat Anggota');
+      setEvDate('2026-12-20');
+      setEvTime('09:00 – 12:00 WIB');
+      setEvLoc('Aula Gedung Diklat');
+      setEvQuota(100);
+      setEvDesc('');
+      setEvStatus('terbuka');
+    };
+
+    const startEditEvent = (ev: (typeof data.events)[number]) => {
+      setEditingEventId(ev.id);
+      setEvTitle(ev.title);
+      setEvCat(ev.category);
+      setEvDate(ev.date);
+      setEvTime(ev.time);
+      setEvLoc(ev.location);
+      setEvQuota(ev.quota);
+      setEvDesc(ev.description);
+      setEvStatus(ev.status);
+    };
+
+    const handleSubmitEvent = async (e: React.FormEvent) => {
       e.preventDefault();
-      await runAction(
-        async () => {
-          await api.adminCreateEvent({
-            title: evTitle,
-            category: evCat,
-            date: evDate,
-            time: evTime,
-            location: evLoc,
-            quota: evQuota,
-            description: evDesc,
-          });
-          setEvTitle('');
-          setEvDesc('');
-        },
-        'Agenda kegiatan baru berhasil disimpan.',
-        'Gagal menyimpan agenda kegiatan.'
+      if (editingEventId) {
+        await runAction(
+          async () => {
+            await api.adminUpdateEvent(editingEventId, {
+              title: evTitle,
+              category: evCat,
+              date: evDate,
+              time: evTime,
+              location: evLoc,
+              quota: evQuota,
+              description: evDesc,
+              status: evStatus,
+            });
+            resetEventForm();
+          },
+          'Agenda kegiatan berhasil diperbarui.',
+          'Gagal memperbarui agenda kegiatan.'
+        );
+      } else {
+        await runAction(
+          async () => {
+            await api.adminCreateEvent({
+              title: evTitle,
+              category: evCat,
+              date: evDate,
+              time: evTime,
+              location: evLoc,
+              quota: evQuota,
+              description: evDesc,
+            });
+            resetEventForm();
+          },
+          'Agenda kegiatan baru berhasil disimpan.',
+          'Gagal menyimpan agenda kegiatan.'
+        );
+      }
+    };
+
+    const filteredEvents = data.events.filter((ev) => {
+      if (evCatFilter !== 'Semua' && ev.category !== evCatFilter) return false;
+      if (evSearch.trim()) {
+        const q = evSearch.trim().toLowerCase();
+        const hit =
+          ev.title.toLowerCase().includes(q) ||
+          ev.location.toLowerCase().includes(q) ||
+          ev.description.toLowerCase().includes(q);
+        if (!hit) return false;
+      }
+      return true;
+    });
+
+    const inspectEvent = inspectEventId ? data.events.find((e) => e.id === inspectEventId) || null : null;
+
+    const handleExportEventParticipantsCsv = (ev: (typeof data.events)[number]) => {
+      const headers = ['Jenis Peserta', 'No Anggota', 'Nama', 'Departemen', 'Shift / Email'];
+      const memberRows = ev.registeredUserIds.map((uid) => {
+        const member = data.users.find((u) => u.id === uid);
+        const dept = member ? data.departments.find((d) => d.id === member.departmentId)?.name || '-' : '-';
+        return [
+          'Anggota SPM',
+          member?.memberId || uid,
+          member?.name || 'Anggota Terdaftar',
+          dept,
+          member?.shift || '-',
+        ];
+      });
+      const guestRows = ev.registeredGuests.map((g) => [
+        'Tamu/Umum',
+        '-',
+        g.name,
+        g.department,
+        g.email,
+      ]);
+      const lines = [headers, ...memberRows, ...guestRows].map((row) =>
+        row.map((cell) => sanitizeCsvCell(cell)).join(',')
       );
+      const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `peserta-${ev.id}.csv`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
     };
 
     return (
       <div className="space-y-6">
         <div>
           <h1 className="text-xl font-bold text-slate-900">Manajemen Agenda Kegiatan</h1>
-          <p className="text-sm text-slate-500">Publikasikan jadwal rapat, pelatihan, musyawarah, dan kegiatan sosial.</p>
+          <p className="text-sm text-slate-500">
+            Publikasikan, ubah status, dan pantau daftar peserta jadwal rapat, pelatihan, musyawarah, serta kegiatan sosial.
+          </p>
         </div>
         {feedbackBanner}
 
         <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">
-          <form onSubmit={handleCreateEvent} className="lg:col-span-5 space-y-3 rounded-xl border border-slate-200 bg-white p-6 self-start">
-            <h2 className="text-base font-bold text-slate-900">Tambah Agenda Kegiatan</h2>
+          <form onSubmit={handleSubmitEvent} className="lg:col-span-5 space-y-3 rounded-xl border border-slate-200 bg-white p-6 self-start">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-base font-bold text-slate-900">
+                {editingEventId ? 'Ubah Agenda Kegiatan' : 'Tambah Agenda Kegiatan'}
+              </h2>
+              {editingEventId && (
+                <button
+                  type="button"
+                  onClick={resetEventForm}
+                  className="text-xs font-semibold text-slate-500 hover:text-slate-800"
+                >
+                  Batal Ubah
+                </button>
+              )}
+            </div>
             <input
               type="text"
               required
@@ -1117,138 +1276,1282 @@ export const AdminContent: React.FC<AdminContentProps> = ({ mode, data, onRefres
               <option value="Aksi Organisasi">Aksi Organisasi</option>
             </select>
             <div className="grid grid-cols-2 gap-3">
-              <input type="date" value={evDate} onChange={(e) => setEvDate(e.target.value)} className="rounded-lg border border-slate-300 px-3 py-2 text-sm" />
-              <input type="text" value={evTime} onChange={(e) => setEvTime(e.target.value)} placeholder="Jam" className="rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+              <input type="date" required value={evDate} onChange={(e) => setEvDate(e.target.value)} className="rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+              <input type="text" required value={evTime} onChange={(e) => setEvTime(e.target.value)} placeholder="Jam" className="rounded-lg border border-slate-300 px-3 py-2 text-sm" />
             </div>
             <div className="grid grid-cols-3 gap-3">
-              <input type="text" value={evLoc} onChange={(e) => setEvLoc(e.target.value)} placeholder="Lokasi" className="col-span-2 rounded-lg border border-slate-300 px-3 py-2 text-sm" />
-              <input type="number" min={10} value={evQuota} onChange={(e) => setEvQuota(Number(e.target.value))} className="rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm" />
+              <input type="text" required value={evLoc} onChange={(e) => setEvLoc(e.target.value)} placeholder="Lokasi" className="col-span-2 rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+              <input type="number" min={1} required value={evQuota} onChange={(e) => setEvQuota(Number(e.target.value))} className="rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm" />
             </div>
+            {editingEventId && (
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-600">Status Agenda</label>
+                <select
+                  value={evStatus}
+                  onChange={(e) => setEvStatus(e.target.value as 'terbuka' | 'penuh' | 'selesai')}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                >
+                  <option value="terbuka">Terbuka</option>
+                  <option value="penuh">Penuh</option>
+                  <option value="selesai">Selesai</option>
+                </select>
+              </div>
+            )}
             <textarea
               rows={3}
+              required
               value={evDesc}
               onChange={(e) => setEvDesc(e.target.value)}
               placeholder="Deskripsi agenda..."
               className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
             />
-            <button type="submit" disabled={busy} className="w-full rounded-lg bg-blue-900 py-2.5 text-sm font-semibold text-white">
-              Simpan Agenda
+            <button type="submit" disabled={busy} className="w-full rounded-lg bg-blue-900 py-2.5 text-sm font-semibold text-white hover:bg-blue-950 disabled:opacity-50">
+              {editingEventId ? 'Simpan Perubahan Agenda' : 'Simpan Agenda'}
             </button>
           </form>
 
           <div className="lg:col-span-7 space-y-3">
-            {data.events.map((ev) => (
-              <div key={ev.id} className="flex items-start justify-between gap-4 rounded-xl border border-slate-200 bg-white p-5">
+            <div className="grid grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-white p-3.5 sm:grid-cols-12 sm:items-center">
+              <div className="relative sm:col-span-7">
+                <Search className="pointer-events-none absolute top-2.5 left-3 h-4 w-4 text-slate-400" />
+                <input
+                  type="text"
+                  value={evSearch}
+                  onChange={(e) => setEvSearch(e.target.value)}
+                  placeholder="Cari nama kegiatan atau lokasi..."
+                  className="w-full rounded-lg border border-slate-300 py-1.5 pr-3 pl-9 text-xs focus:border-blue-900 focus:outline-hidden"
+                />
+              </div>
+              <select
+                value={evCatFilter}
+                onChange={(e) => setEvCatFilter(e.target.value as 'Semua' | EventCategory)}
+                className="sm:col-span-5 rounded-lg border border-slate-300 px-3 py-1.5 text-xs focus:border-blue-900 focus:outline-hidden"
+              >
+                <option value="Semua">Semua Kategori ({data.events.length})</option>
+                <option value="Rapat Anggota">Rapat Anggota</option>
+                <option value="Rapat Pengurus">Rapat Pengurus</option>
+                <option value="Musyawarah">Musyawarah</option>
+                <option value="Pendidikan dan Pelatihan">Pendidikan dan Pelatihan</option>
+                <option value="Kegiatan Sosial">Kegiatan Sosial</option>
+                <option value="Aksi Organisasi">Aksi Organisasi</option>
+              </select>
+            </div>
+
+            {filteredEvents.length === 0 ? (
+              <div className="rounded-xl border border-slate-200 bg-white p-8 text-center text-xs text-slate-500">
+                Tidak ada agenda kegiatan yang sesuai dengan filter.
+              </div>
+            ) : (
+              filteredEvents.map((ev) => {
+                const totalParticipants = ev.registeredUserIds.length + ev.registeredGuests.length;
+                return (
+                  <div key={ev.id} className="rounded-xl border border-slate-200 bg-white p-5">
+                    <div className="flex items-start justify-between gap-4">
+                      <div>
+                        <p className="text-xs font-semibold text-blue-900">
+                          {ev.category} · <span className="font-mono">{ev.date}</span> ·{' '}
+                          <span className="uppercase">{ev.status}</span>
+                        </p>
+                        <h3 className="mt-1 text-sm font-bold text-slate-900">{ev.title}</h3>
+                        <p className="mt-0.5 text-xs text-slate-500">
+                          {ev.time} · {ev.location} · Peserta:{' '}
+                          <span className="font-mono font-semibold tabular-nums text-slate-800">
+                            {totalParticipants}/{ev.quota}
+                          </span>
+                        </p>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setInspectEventId(ev.id)}
+                          className="inline-flex items-center gap-1 rounded border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                        >
+                          <Users className="h-3.5 w-3.5" />
+                          Peserta
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => startEditEvent(ev)}
+                          title="Ubah Agenda"
+                          className="rounded border border-slate-200 p-1.5 text-slate-700 hover:bg-slate-50"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                        </button>
+                        {confirmDeleteEventId === ev.id ? (
+                          <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() =>
+                                runAction(
+                                  async () => {
+                                    await api.adminDeleteEvent(ev.id);
+                                    setConfirmDeleteEventId(null);
+                                  },
+                                  `Agenda "${ev.title}" berhasil dihapus.`,
+                                  'Gagal menghapus agenda.'
+                                )
+                              }
+                              className="rounded bg-red-600 px-2 py-1 text-[11px] font-semibold text-white hover:bg-red-700 disabled:opacity-50"
+                            >
+                              Yakin
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteEventId(null)}
+                              className="rounded border border-slate-200 px-2 py-1 text-[11px] font-medium text-slate-600"
+                            >
+                              Batal
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteEventId(ev.id)}
+                            title="Hapus Agenda"
+                            className="rounded border border-red-200 p-1.5 text-red-700 hover:bg-red-50"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </div>
+
+        {/* Participant Roster Modal */}
+        {inspectEvent && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+            <div className="max-h-[85vh] w-full max-w-2xl overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl flex flex-col">
+              <div className="flex items-start justify-between gap-4 border-b border-slate-200 px-6 py-4">
                 <div>
-                  <p className="text-xs font-semibold text-blue-900">{ev.category} · <span className="font-mono">{ev.date}</span></p>
-                  <h3 className="mt-1 text-sm font-bold text-slate-900">{ev.title}</h3>
-                  <p className="mt-0.5 text-xs text-slate-500">
-                    {ev.location} · Peserta: {ev.registeredUserIds.length + ev.registeredGuests.length}/{ev.quota}
-                  </p>
+                  <p className="text-xs font-semibold text-blue-900">{inspectEvent.category} · {inspectEvent.date}</p>
+                  <h3 className="text-base font-bold text-slate-900">Daftar Peserta: {inspectEvent.title}</h3>
                 </div>
                 <button
                   type="button"
-                  disabled={busy}
-                  onClick={() =>
-                    runAction(
-                      () => api.adminDeleteEvent(ev.id).then(() => undefined),
-                      `Agenda "${ev.title}" berhasil dihapus.`,
-                      'Gagal menghapus agenda.'
-                    )
-                  }
-                  className="rounded border border-red-200 p-1.5 text-red-700 hover:bg-red-50 disabled:opacity-50"
+                  onClick={() => setInspectEventId(null)}
+                  className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
                 >
-                  <Trash2 className="h-3.5 w-3.5" />
+                  <X className="h-4 w-4" />
                 </button>
               </div>
-            ))}
+              <div className="overflow-y-auto p-6 space-y-5">
+                <div>
+                  <h4 className="mb-2 text-xs font-bold uppercase tracking-wider text-slate-500">
+                    Anggota Terdaftar ({inspectEvent.registeredUserIds.length})
+                  </h4>
+                  {inspectEvent.registeredUserIds.length === 0 ? (
+                    <p className="text-xs text-slate-500">Belum ada anggota terdaftar.</p>
+                  ) : (
+                    <div className="divide-y divide-slate-100 rounded-lg border border-slate-200">
+                      {inspectEvent.registeredUserIds.map((uid) => {
+                        const member = data.users.find((u) => u.id === uid);
+                        const deptName = member
+                          ? data.departments.find((d) => d.id === member.departmentId)?.name || '-'
+                          : '-';
+                        return (
+                          <div key={uid} className="flex items-center justify-between gap-2 px-4 py-2.5 text-xs">
+                            <div>
+                              <p className="font-semibold text-slate-900">{member?.name || uid}</p>
+                              <p className="text-slate-500">{deptName} · {member?.shift || '-'}</p>
+                            </div>
+                            <span className="font-mono font-semibold text-blue-900">{member?.memberId || '-'}</span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                <div>
+                  <h4 className="mb-2 text-xs font-bold uppercase tracking-wider text-slate-500">
+                    Peserta Tamu / Umum ({inspectEvent.registeredGuests.length})
+                  </h4>
+                  {inspectEvent.registeredGuests.length === 0 ? (
+                    <p className="text-xs text-slate-500">Belum ada peserta tamu.</p>
+                  ) : (
+                    <div className="divide-y divide-slate-100 rounded-lg border border-slate-200">
+                      {inspectEvent.registeredGuests.map((guest, idx) => (
+                        <div key={`${guest.email}-${idx}`} className="flex items-center justify-between gap-2 px-4 py-2.5 text-xs">
+                          <div>
+                            <p className="font-semibold text-slate-900">{guest.name}</p>
+                            <p className="text-slate-500">{guest.department}</p>
+                          </div>
+                          <span className="font-mono text-slate-600">{guest.email}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+              <div className="flex items-center justify-between border-t border-slate-200 bg-slate-50 px-6 py-3">
+                <button
+                  type="button"
+                  onClick={() => handleExportEventParticipantsCsv(inspectEvent)}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-blue-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-950"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  Ekspor CSV Peserta
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setInspectEventId(null)}
+                  className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  Tutup
+                </button>
+              </div>
+            </div>
           </div>
-        </div>
+        )}
       </div>
     );
   }
 
   if (mode === 'dokumen') {
-    const handleCreateDoc = async (e: React.FormEvent) => {
-      e.preventDefault();
-      await runAction(
-        async () => {
-          await api.adminCreateDocument({
-            title: docTitle,
-            category: docCat,
-            version: docVer,
-            summary: docSum,
-            contentPreview: docSum,
-            memberOnly: docMemberOnly,
-          });
-          setDocTitle('');
-          setDocSum('');
-        },
-        'Dokumen resmi berhasil ditambahkan.',
-        'Gagal menambahkan dokumen.'
-      );
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const docsList = data.documents ?? [];
+    const mediaDocsAndPhotos = (data.mediaAssets ?? []).filter(
+      (m) => m.kind === 'document' || m.kind === 'photo'
+    );
+
+    const resetDocForm = () => {
+      setEditingDocId(null);
+      setDocTitle('');
+      setDocCat('Notulen Rapat');
+      setDocVer('v1.0');
+      setDocNumber('');
+      setDocEffectiveDate(todayIso);
+      setDocIssuer('');
+      setDocStatus('Berlaku');
+      setDocFileSize('540 KB');
+      setDocSum('');
+      setDocContentPreview('');
+      setDocTagsInput('');
+      setDocAttachmentUrl('');
+      setDocAttachmentName('');
+      setDocMemberOnly(true);
     };
+
+    const startEditDoc = (doc: UnionDocument) => {
+      setEditingDocId(doc.id);
+      setDocTitle(doc.title);
+      setDocCat(doc.category);
+      setDocVer(doc.version || 'v1.0');
+      setDocNumber(doc.documentNumber || '');
+      setDocEffectiveDate(doc.effectiveDate || doc.updatedAt || todayIso);
+      setDocIssuer(doc.issuer || '');
+      setDocStatus(doc.status || 'Berlaku');
+      setDocFileSize(doc.fileSize || '540 KB');
+      setDocSum(doc.summary || '');
+      setDocContentPreview(doc.contentPreview || '');
+      setDocTagsInput((doc.tags || []).join(', '));
+      setDocAttachmentUrl(doc.attachmentUrl || '');
+      setDocAttachmentName(doc.attachmentName || '');
+      setDocMemberOnly(Boolean(doc.memberOnly));
+      setErrorMsg('');
+      setNoticeMsg('');
+    };
+
+    const handleUploadDocAttachment = async (e: React.ChangeEvent<HTMLInputElement>) => {
+      const file = e.target.files?.[0];
+      e.target.value = '';
+      if (!file) return;
+      if (file.size > 3 * 1024 * 1024) {
+        setErrorMsg('Ukuran berkas lampiran dokumen maksimal 3 MB.');
+        return;
+      }
+      try {
+        const dataUrl = await readFileAsDataUrl(file);
+        setDocAttachmentUrl(dataUrl);
+        setDocAttachmentName(file.name);
+        setDocFileSize(formatFileSize(file.size));
+        setErrorMsg('');
+      } catch (err) {
+        setErrorMsg(err instanceof Error ? err.message : 'Gagal membaca berkas lampiran.');
+      }
+    };
+
+    const handleCreateOrUpdateDoc = async (e: React.FormEvent) => {
+      e.preventDefault();
+      const parsedTags = docTagsInput
+        .split(',')
+        .map((t) => t.trim())
+        .filter(Boolean)
+        .slice(0, 10);
+
+      const payload = {
+        title: docTitle.trim(),
+        category: docCat,
+        version: docVer.trim() || 'v1.0',
+        documentNumber: docNumber.trim(),
+        effectiveDate: docEffectiveDate || undefined,
+        issuer: docIssuer.trim(),
+        status: docStatus,
+        fileSize: docFileSize.trim() || '540 KB',
+        summary: docSum.trim(),
+        contentPreview: docContentPreview.trim() || docSum.trim(),
+        tags: parsedTags,
+        attachmentUrl: docAttachmentUrl.trim(),
+        attachmentName: docAttachmentName.trim(),
+        memberOnly: docMemberOnly,
+      };
+
+      if (editingDocId) {
+        await runAction(
+          async () => {
+            await api.adminUpdateDocument(editingDocId, payload);
+            resetDocForm();
+          },
+          `Dokumen "${payload.title}" berhasil diperbarui.`,
+          'Gagal memperbarui dokumen.'
+        );
+      } else {
+        await runAction(
+          async () => {
+            await api.adminCreateDocument(payload);
+            resetDocForm();
+          },
+          `Dokumen resmi "${payload.title}" berhasil ditambahkan.`,
+          'Gagal menambahkan dokumen.'
+        );
+      }
+    };
+
+    const filteredDocuments = docsList
+      .filter((doc) => {
+        const effectiveStatus: DocumentStatus = doc.status || 'Berlaku';
+        if (docFilterCat !== 'Semua' && doc.category !== docFilterCat) return false;
+        if (docFilterStatus !== 'all' && effectiveStatus !== docFilterStatus) return false;
+        if (docFilterAccess === 'member' && !doc.memberOnly) return false;
+        if (docFilterAccess === 'public' && doc.memberOnly) return false;
+        if (docFilterAttachment === 'with' && !doc.attachmentUrl) return false;
+        if (docFilterAttachment === 'without' && Boolean(doc.attachmentUrl)) return false;
+
+        const docDate = (doc.effectiveDate || doc.updatedAt || '').slice(0, 10);
+        if (docFilterDateFrom && (!docDate || docDate < docFilterDateFrom)) return false;
+        if (docFilterDateTo && (!docDate || docDate > docFilterDateTo)) return false;
+
+        const q = docSearch.trim().toLowerCase();
+        if (!q) return true;
+        return (
+          doc.title.toLowerCase().includes(q) ||
+          (doc.documentNumber || '').toLowerCase().includes(q) ||
+          doc.category.toLowerCase().includes(q) ||
+          doc.version.toLowerCase().includes(q) ||
+          (doc.issuer || '').toLowerCase().includes(q) ||
+          doc.summary.toLowerCase().includes(q) ||
+          (doc.contentPreview || '').toLowerCase().includes(q) ||
+          (doc.tags || []).some((tag) => tag.toLowerCase().includes(q))
+        );
+      })
+      .sort((a, b) => {
+        if (docSortBy === 'title') return a.title.localeCompare(b.title, 'id');
+        if (docSortBy === 'category') {
+          return a.category.localeCompare(b.category, 'id') || a.title.localeCompare(b.title, 'id');
+        }
+        const dateA = a.effectiveDate || a.updatedAt || '';
+        const dateB = b.effectiveDate || b.updatedAt || '';
+        if (docSortBy === 'oldest') return dateA.localeCompare(dateB);
+        return dateB.localeCompare(dateA);
+      });
+
+    const activeFilterCount =
+      (docSearch.trim() ? 1 : 0) +
+      (docFilterCat !== 'Semua' ? 1 : 0) +
+      (docFilterStatus !== 'all' ? 1 : 0) +
+      (docFilterAccess !== 'all' ? 1 : 0) +
+      (docFilterAttachment !== 'all' ? 1 : 0) +
+      (docFilterDateFrom ? 1 : 0) +
+      (docFilterDateTo ? 1 : 0) +
+      (docSortBy !== 'newest' ? 1 : 0);
+
+    const resetDocFilters = () => {
+      setDocSearch('');
+      setDocFilterCat('Semua');
+      setDocFilterStatus('all');
+      setDocFilterAccess('all');
+      setDocFilterAttachment('all');
+      setDocFilterDateFrom('');
+      setDocFilterDateTo('');
+      setDocSortBy('newest');
+    };
+
+    const handleExportDocsCsv = () => {
+      if (filteredDocuments.length === 0) return;
+      const headers = [
+        'Nomor Dokumen',
+        'Judul Dokumen',
+        'Kategori',
+        'Versi',
+        'Status',
+        'Akses',
+        'Tanggal Berlaku',
+        'Diperbarui',
+        'Penyusun / Penanggung Jawab',
+        'Ukuran Berkas',
+        'Tag',
+        'Ringkasan',
+      ];
+      const rows = filteredDocuments.map((d) => [
+        d.documentNumber || '-',
+        d.title,
+        d.category,
+        d.version,
+        d.status || 'Berlaku',
+        d.memberOnly ? 'Khusus Anggota' : 'Publik',
+        d.effectiveDate || '-',
+        d.updatedAt,
+        d.issuer || '-',
+        d.fileSize,
+        (d.tags || []).join('; ') || '-',
+        d.summary,
+      ]);
+      const csv =
+        '\uFEFF' + [headers, ...rows].map((row) => row.map(sanitizeCsvCell).join(',')).join('\r\n');
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `dokumen-resmi-spm-${todayIso}.csv`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+      setNoticeMsg(`Berhasil mengekspor ${filteredDocuments.length} metadata dokumen ke file CSV.`);
+    };
+
+    const activeDocsCount = docsList.filter((d) => (d.status || 'Berlaku') === 'Berlaku').length;
+    const memberOnlyCount = docsList.filter((d) => d.memberOnly).length;
+    const draftOrArchiveCount = docsList.filter((d) => d.status === 'Draf' || d.status === 'Arsip').length;
+    const withAttachmentCount = docsList.filter((d) => Boolean(d.attachmentUrl)).length;
 
     return (
       <div className="space-y-6">
         <div>
           <h1 className="text-xl font-bold text-slate-900">Manajemen Dokumen Resmi</h1>
-          <p className="text-sm text-slate-500">Kelola AD/ART, PKB, peraturan perusahaan, notulen rapat, dan formulir advokasi.</p>
+          <p className="text-sm text-slate-500">
+            Kelola AD/ART, PKB, peraturan perusahaan, notulen rapat, nomor surat, lampiran berkas, dan status publikasi dokumen serikat.
+          </p>
         </div>
         {feedbackBanner}
 
-        <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">
-          <form onSubmit={handleCreateDoc} className="lg:col-span-4 space-y-3 rounded-xl border border-slate-200 bg-white p-6 self-start">
-            <h2 className="text-base font-bold text-slate-900">Tambah Dokumen</h2>
-            <input type="text" required value={docTitle} onChange={(e) => setDocTitle(e.target.value)} placeholder="Judul Dokumen" className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
-            <div className="grid grid-cols-2 gap-3">
-              <select value={docCat} onChange={(e) => setDocCat(e.target.value)} className="rounded-lg border border-slate-300 px-3 py-2 text-xs">
-                <option value="AD/ART">AD/ART</option>
-                <option value="PKB">PKB</option>
-                <option value="Peraturan Perusahaan">Peraturan Perusahaan</option>
-                <option value="Notulen Rapat">Notulen Rapat</option>
-                <option value="Formulir Advokasi">Formulir Advokasi</option>
-              </select>
-              <input type="text" value={docVer} onChange={(e) => setDocVer(e.target.value)} placeholder="Versi" className="rounded-lg border border-slate-300 px-3 py-2 text-xs" />
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+          <form
+            onSubmit={handleCreateOrUpdateDoc}
+            className="lg:col-span-5 space-y-4 rounded-xl border border-slate-200 bg-white p-6 self-start"
+          >
+            <div className="flex items-start justify-between gap-2 border-b border-slate-100 pb-3">
+              <div>
+                <h2 className="text-base font-bold text-slate-900">
+                  {editingDocId ? 'Edit Dokumen Resmi' : 'Tambah Dokumen Resmi'}
+                </h2>
+                <p className="text-xs text-slate-500">
+                  {editingDocId
+                    ? 'Perbarui metadata, naskah pokok, status berlaku, atau berkas lampiran dokumen.'
+                    : 'Lengkapi identitas, klasifikasi, naskah pokok, dan akses dokumen.'}
+                </p>
+              </div>
+              {editingDocId && (
+                <button
+                  type="button"
+                  onClick={resetDocForm}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                >
+                  <X className="h-3.5 w-3.5" />
+                  Batal Edit
+                </button>
+              )}
             </div>
-            <textarea rows={4} required value={docSum} onChange={(e) => setDocSum(e.target.value)} placeholder="Ringkasan & isi pokok dokumen..." className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
-            <label className="flex items-center gap-2 text-xs text-slate-700">
-              <input type="checkbox" checked={docMemberOnly} onChange={(e) => setDocMemberOnly(e.target.checked)} />
-              Khusus Anggota Terdaftar (Portal Anggota)
-            </label>
-            <button type="submit" disabled={busy} className="w-full rounded-lg bg-blue-900 py-2.5 text-sm font-semibold text-white">
-              Simpan Dokumen
-            </button>
+
+            <div className="space-y-3 rounded-lg border border-slate-200 bg-slate-50/60 p-3.5">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                1. Identitas &amp; Klasifikasi Dokumen
+              </p>
+
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-700">
+                  Judul Dokumen <span className="text-red-600">*</span>
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={docTitle}
+                  onChange={(e) => setDocTitle(e.target.value)}
+                  placeholder="Contoh: Perjanjian Kerja Bersama (PKB) 2026–2028"
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-blue-900 focus:outline-hidden"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-700">
+                    Nomor Dokumen / SK
+                  </label>
+                  <input
+                    type="text"
+                    value={docNumber}
+                    onChange={(e) => setDocNumber(e.target.value)}
+                    placeholder="SK-SPM/PKB/2026/01"
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-mono focus:border-blue-900 focus:outline-hidden"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-700">
+                    Versi / Edisi
+                  </label>
+                  <input
+                    type="text"
+                    value={docVer}
+                    onChange={(e) => setDocVer(e.target.value)}
+                    placeholder="v1.0 / Edisi VII"
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-mono focus:border-blue-900 focus:outline-hidden"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-700">
+                    Kategori <span className="text-red-600">*</span>
+                  </label>
+                  <select
+                    value={docCat}
+                    onChange={(e) => setDocCat(e.target.value as UnionDocument['category'])}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs focus:border-blue-900 focus:outline-hidden"
+                  >
+                    {DOCUMENT_CATEGORIES.map((cat) => (
+                      <option key={cat} value={cat}>
+                        {cat}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-700">
+                    Status Dokumen
+                  </label>
+                  <select
+                    value={docStatus}
+                    onChange={(e) => setDocStatus(e.target.value as DocumentStatus)}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs focus:border-blue-900 focus:outline-hidden"
+                  >
+                    {DOCUMENT_STATUSES.map((st) => (
+                      <option key={st} value={st}>
+                        {st}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-700">
+                    Tanggal Berlaku / Ditetapkan
+                  </label>
+                  <input
+                    type="date"
+                    value={docEffectiveDate}
+                    onChange={(e) => setDocEffectiveDate(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-mono focus:border-blue-900 focus:outline-hidden"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-700">
+                    Penyusun / Penanggung Jawab
+                  </label>
+                  <input
+                    type="text"
+                    value={docIssuer}
+                    onChange={(e) => setDocIssuer(e.target.value)}
+                    placeholder="Bidang Advokasi & Hukum"
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs focus:border-blue-900 focus:outline-hidden"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="space-y-3 rounded-lg border border-slate-200 bg-slate-50/60 p-3.5">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                2. Ringkasan, Naskah &amp; Kata Kunci
+              </p>
+
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-700">
+                  Ringkasan Eksekutif <span className="text-red-600">*</span>
+                </label>
+                <textarea
+                  rows={3}
+                  required
+                  value={docSum}
+                  onChange={(e) => setDocSum(e.target.value)}
+                  placeholder="Ringkasan singkat tujuan dan ruang lingkup dokumen..."
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-blue-900 focus:outline-hidden"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-700">
+                  Kutipan / Naskah Pokok Lengkap (Opsional)
+                </label>
+                <textarea
+                  rows={4}
+                  value={docContentPreview}
+                  onChange={(e) => setDocContentPreview(e.target.value)}
+                  placeholder="Salinan pasal penting, keputusan rapat, atau isi lengkap dokumen (otomatis memakai ringkasan jika dikosongkan)..."
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs focus:border-blue-900 focus:outline-hidden"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-700">
+                  Kata Kunci / Tag (pisahkan dengan koma)
+                </label>
+                <input
+                  type="text"
+                  value={docTagsInput}
+                  onChange={(e) => setDocTagsInput(e.target.value)}
+                  placeholder="Contoh: PKB, lembur, cuti tahunan, K3"
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs focus:border-blue-900 focus:outline-hidden"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-3 rounded-lg border border-slate-200 bg-slate-50/60 p-3.5">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                3. Lampiran Berkas &amp; Hak Akses
+              </p>
+
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <label className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-blue-200 bg-white px-3 py-2 text-xs font-semibold text-blue-900 hover:bg-blue-50">
+                  <Upload className="h-3.5 w-3.5" />
+                  Unggah Berkas (Maks 3 MB)
+                  <input
+                    type="file"
+                    accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.png,.jpg,.jpeg,.webp"
+                    onChange={handleUploadDocAttachment}
+                    className="hidden"
+                  />
+                </label>
+                <div>
+                  <input
+                    type="text"
+                    value={docFileSize}
+                    onChange={(e) => setDocFileSize(e.target.value)}
+                    placeholder="Ukuran (mis. 1.4 MB)"
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-mono focus:border-blue-900 focus:outline-hidden"
+                  />
+                </div>
+              </div>
+
+              {mediaDocsAndPhotos.length > 0 && (
+                <select
+                  value={mediaDocsAndPhotos.some((m) => m.url === docAttachmentUrl) ? docAttachmentUrl : ''}
+                  onChange={(e) => {
+                    const selected = mediaDocsAndPhotos.find((m) => m.url === e.target.value);
+                    if (selected) {
+                      setDocAttachmentUrl(selected.url);
+                      setDocAttachmentName(selected.name);
+                      if (selected.fileSize) setDocFileSize(selected.fileSize);
+                    }
+                  }}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-700 focus:border-blue-900 focus:outline-hidden"
+                >
+                  <option value="">-- Atau pilih berkas dari Galeri Media SPM --</option>
+                  {mediaDocsAndPhotos.map((asset) => (
+                    <option key={asset.id} value={asset.url}>
+                      {asset.name} ({asset.fileSize})
+                    </option>
+                  ))}
+                </select>
+              )}
+
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  value={docAttachmentUrl.startsWith('data:') ? '' : docAttachmentUrl}
+                  onChange={(e) => {
+                    setDocAttachmentUrl(e.target.value);
+                    if (!docAttachmentName.trim()) {
+                      setDocAttachmentName('Lampiran Dokumen');
+                    }
+                  }}
+                  placeholder={
+                    docAttachmentUrl.startsWith('data:')
+                      ? `Berkas lokal terpasang: ${docAttachmentName || 'Lampiran'}`
+                      : 'Tautan lampiran eksternal (https://... atau /assets/...)'
+                  }
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs focus:border-blue-900 focus:outline-hidden"
+                />
+                {docAttachmentUrl && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDocAttachmentUrl('');
+                      setDocAttachmentName('');
+                    }}
+                    title="Hapus lampiran"
+                    className="rounded-lg border border-slate-300 bg-white p-2 text-slate-500 hover:bg-slate-50 hover:text-slate-700"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+
+              {docAttachmentUrl && (
+                <div className="flex items-center justify-between gap-2 rounded border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-[11px] text-emerald-800">
+                  <span className="truncate font-medium">
+                    Lampiran aktif: {docAttachmentName || 'Tautan Dokumen'} ({docFileSize})
+                  </span>
+                  {safeHrefUrl(docAttachmentUrl) !== '#' && (
+                    <a
+                      href={safeHrefUrl(docAttachmentUrl)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      download={docAttachmentName || undefined}
+                      className="shrink-0 font-semibold text-emerald-900 underline"
+                    >
+                      Cek Berkas
+                    </a>
+                  )}
+                </div>
+              )}
+
+              <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-xs text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={docMemberOnly}
+                  onChange={(e) => setDocMemberOnly(e.target.checked)}
+                  className="mt-0.5 rounded border-slate-300 text-blue-900 focus:ring-blue-900"
+                />
+                <span>
+                  <span className="block font-semibold text-slate-900">
+                    Khusus Anggota Terdaftar (Portal Anggota)
+                  </span>
+                  <span className="text-[11px] text-slate-500">
+                    Hilangkan centang jika dokumen boleh dibaca pengunjung umum di halaman profil organisasi.
+                  </span>
+                </span>
+              </label>
+            </div>
+
+            <div className="flex items-center gap-2 pt-1">
+              <button
+                type="submit"
+                disabled={busy}
+                className="flex-1 rounded-lg bg-blue-900 py-2.5 text-sm font-semibold text-white hover:bg-blue-950 disabled:opacity-60"
+              >
+                {editingDocId ? 'Simpan Perubahan' : 'Simpan Dokumen'}
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={resetDocForm}
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                Reset
+              </button>
+            </div>
           </form>
 
-          <div className="lg:col-span-8 space-y-3">
-            {data.documents.map((doc) => (
-              <div key={doc.id} className="flex items-start justify-between gap-4 rounded-xl border border-slate-200 bg-white p-5">
+          <div className="lg:col-span-7 space-y-4">
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <div className="rounded-xl border border-slate-200 bg-white p-3.5">
+                <p className="text-[11px] font-medium text-slate-500">Total Dokumen</p>
+                <p className="mt-1 font-mono text-xl font-bold text-slate-900 tabular-nums">
+                  {docsList.length}
+                </p>
+              </div>
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-3.5">
+                <p className="text-[11px] font-medium text-emerald-700">Status Berlaku</p>
+                <p className="mt-1 font-mono text-xl font-bold text-emerald-900 tabular-nums">
+                  {activeDocsCount}
+                </p>
+              </div>
+              <div className="rounded-xl border border-blue-200 bg-blue-50/50 p-3.5">
+                <p className="text-[11px] font-medium text-blue-800">Khusus Anggota</p>
+                <p className="mt-1 font-mono text-xl font-bold text-blue-900 tabular-nums">
+                  {memberOnlyCount}
+                </p>
+              </div>
+              <div className="rounded-xl border border-slate-200 bg-white p-3.5">
+                <p className="text-[11px] font-medium text-slate-500">Draf / Lampiran</p>
+                <p className="mt-1 font-mono text-xl font-bold text-slate-900 tabular-nums">
+                  {draftOrArchiveCount}{' '}
+                  <span className="text-xs font-normal text-slate-500">
+                    / {withAttachmentCount} berkas
+                  </span>
+                </p>
+              </div>
+            </div>
+
+            <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Filter className="h-4 w-4 text-blue-900" />
+                  <h3 className="text-sm font-bold text-slate-900">Filter Detail Dokumen</h3>
+                  {activeFilterCount > 0 && (
+                    <span className="rounded bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-900">
+                      {activeFilterCount} filter aktif
+                    </span>
+                  )}
+                </div>
+                <div className="flex items-center gap-2">
+                  {activeFilterCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={resetDocFilters}
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                    >
+                      <RotateCcw className="h-3 w-3" />
+                      Reset Filter
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    disabled={filteredDocuments.length === 0}
+                    onClick={handleExportDocsCsv}
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    Ekspor CSV
+                  </button>
+                </div>
+              </div>
+
+              <div className="relative">
+                <Search className="pointer-events-none absolute top-2.5 left-3 h-4 w-4 text-slate-400" />
+                <input
+                  type="text"
+                  value={docSearch}
+                  onChange={(e) => setDocSearch(e.target.value)}
+                  placeholder="Cari judul, nomor dokumen, isi pasal, penyusun, atau kata kunci..."
+                  className="w-full rounded-lg border border-slate-300 bg-white py-2 pr-8 pl-9 text-xs focus:border-blue-900 focus:outline-hidden"
+                />
+                {docSearch && (
+                  <button
+                    type="button"
+                    onClick={() => setDocSearch('')}
+                    className="absolute top-2 right-2.5 text-slate-400 hover:text-slate-600"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                )}
+              </div>
+
+              <div className="flex flex-wrap gap-1.5">
+                {(['Semua', ...DOCUMENT_CATEGORIES] as const).map((cat) => {
+                  const count =
+                    cat === 'Semua'
+                      ? docsList.length
+                      : docsList.filter((d) => d.category === cat).length;
+                  const active = docFilterCat === cat;
+                  return (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => setDocFilterCat(cat)}
+                      className={`rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors ${
+                        active
+                          ? 'border-blue-900 bg-blue-900 text-white'
+                          : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                      }`}
+                    >
+                      {cat} ({count})
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 md:grid-cols-3">
+                <div>
+                  <label className="mb-1 block text-[11px] font-medium text-slate-500">
+                    Status Dokumen
+                  </label>
+                  <select
+                    value={docFilterStatus}
+                    onChange={(e) => setDocFilterStatus(e.target.value as 'all' | DocumentStatus)}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs focus:border-blue-900 focus:outline-hidden"
+                  >
+                    <option value="all">Semua Status</option>
+                    <option value="Berlaku">Berlaku</option>
+                    <option value="Draf">Draf</option>
+                    <option value="Arsip">Arsip</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-[11px] font-medium text-slate-500">
+                    Hak Akses
+                  </label>
+                  <select
+                    value={docFilterAccess}
+                    onChange={(e) =>
+                      setDocFilterAccess(e.target.value as 'all' | 'member' | 'public')
+                    }
+                    className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs focus:border-blue-900 focus:outline-hidden"
+                  >
+                    <option value="all">Semua Akses</option>
+                    <option value="member">Khusus Anggota</option>
+                    <option value="public">Publik</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-[11px] font-medium text-slate-500">
+                    Lampiran Berkas
+                  </label>
+                  <select
+                    value={docFilterAttachment}
+                    onChange={(e) =>
+                      setDocFilterAttachment(e.target.value as 'all' | 'with' | 'without')
+                    }
+                    className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs focus:border-blue-900 focus:outline-hidden"
+                  >
+                    <option value="all">Semua Dokumen</option>
+                    <option value="with">Ada Lampiran Berkas</option>
+                    <option value="without">Tanpa Lampiran</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-[11px] font-medium text-slate-500">
+                    Tanggal Dari
+                  </label>
+                  <input
+                    type="date"
+                    value={docFilterDateFrom}
+                    onChange={(e) => setDocFilterDateFrom(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-mono focus:border-blue-900 focus:outline-hidden"
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-[11px] font-medium text-slate-500">
+                    Tanggal Sampai
+                  </label>
+                  <input
+                    type="date"
+                    value={docFilterDateTo}
+                    onChange={(e) => setDocFilterDateTo(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-mono focus:border-blue-900 focus:outline-hidden"
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-[11px] font-medium text-slate-500">
+                    Urutkan Daftar
+                  </label>
+                  <select
+                    value={docSortBy}
+                    onChange={(e) =>
+                      setDocSortBy(e.target.value as 'newest' | 'oldest' | 'title' | 'category')
+                    }
+                    className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs focus:border-blue-900 focus:outline-hidden"
+                  >
+                    <option value="newest">Terbaru</option>
+                    <option value="oldest">Terlama</option>
+                    <option value="title">Judul (A–Z)</option>
+                    <option value="category">Kategori (A–Z)</option>
+                  </select>
+                </div>
+              </div>
+
+              <p className="border-t border-slate-100 pt-2 text-xs text-slate-500">
+                Menampilkan <strong className="text-slate-900">{filteredDocuments.length}</strong> dari{' '}
+                <strong className="text-slate-900">{docsList.length}</strong> dokumen resmi.
+              </p>
+            </div>
+
+            {filteredDocuments.length === 0 ? (
+              <div className="rounded-xl border border-slate-200 bg-white p-8 text-center">
+                <FileText className="mx-auto h-8 w-8 text-slate-300" />
+                <p className="mt-2 text-sm font-semibold text-slate-800">
+                  Tidak ada dokumen yang cocok dengan filter saat ini.
+                </p>
+                <p className="mt-1 text-xs text-slate-500">
+                  Ubah kata kunci pencarian atau reset filter untuk melihat seluruh arsip dokumen.
+                </p>
+                {activeFilterCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={resetDocFilters}
+                    className="mt-3 inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-900 hover:bg-blue-100"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    Reset Semua Filter
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {filteredDocuments.map((doc) => {
+                  const effectiveStatus: DocumentStatus = doc.status || 'Berlaku';
+                  const statusClass =
+                    effectiveStatus === 'Berlaku'
+                      ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                      : effectiveStatus === 'Draf'
+                        ? 'border-amber-200 bg-amber-50 text-amber-800'
+                        : 'border-slate-200 bg-slate-100 text-slate-600';
+                  const safeAttachment = doc.attachmentUrl ? safeHrefUrl(doc.attachmentUrl) : '#';
+                  const isEditingThis = editingDocId === doc.id;
+                  const isConfirmingDelete = confirmDeleteDocId === doc.id;
+
+                  return (
+                    <div
+                      key={doc.id}
+                      className={`rounded-xl border bg-white p-5 transition-colors ${
+                        isEditingThis ? 'border-blue-400 bg-blue-50/30' : 'border-slate-200'
+                      }`}
+                    >
+                      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                        <div className="min-w-0 flex-1 space-y-1.5">
+                          <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                            <span className="rounded border border-blue-200 bg-blue-50 px-2 py-0.5 font-semibold text-blue-900">
+                              {doc.category}
+                            </span>
+                            <span className={`rounded border px-2 py-0.5 font-semibold ${statusClass}`}>
+                              {effectiveStatus}
+                            </span>
+                            <span className="rounded border border-slate-200 bg-slate-50 px-2 py-0.5 font-mono text-slate-700">
+                              {doc.version} · {doc.fileSize}
+                            </span>
+                            <span
+                              className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 font-medium ${
+                                doc.memberOnly
+                                  ? 'border-purple-200 bg-purple-50 text-purple-800'
+                                  : 'border-teal-200 bg-teal-50 text-teal-800'
+                              }`}
+                            >
+                              {doc.memberOnly ? (
+                                <>
+                                  <Lock className="h-3 w-3" />
+                                  Khusus Anggota
+                                </>
+                              ) : (
+                                <>
+                                  <Unlock className="h-3 w-3" />
+                                  Publik
+                                </>
+                              )}
+                            </span>
+                            {doc.documentNumber && (
+                              <span className="rounded border border-slate-200 bg-white px-2 py-0.5 font-mono text-slate-700">
+                                No: {doc.documentNumber}
+                              </span>
+                            )}
+                          </div>
+
+                          <h3 className="text-sm font-bold text-slate-900">{doc.title}</h3>
+                          <p className="text-xs leading-relaxed text-slate-600">{doc.summary}</p>
+
+                          {(doc.tags || []).length > 0 && (
+                            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                              <Tag className="h-3 w-3 text-slate-400" />
+                              {(doc.tags || []).map((tag) => (
+                                <button
+                                  key={tag}
+                                  type="button"
+                                  onClick={() => setDocSearch(tag)}
+                                  className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] font-medium text-slate-600 hover:border-blue-300 hover:text-blue-900"
+                                >
+                                  #{tag}
+                                </button>
+                              ))}
+                            </div>
+                          )}
+
+                          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 pt-1 text-[11px] text-slate-500">
+                            <span className="inline-flex items-center gap-1 font-mono">
+                              <Calendar className="h-3 w-3" />
+                              {doc.effectiveDate
+                                ? `Berlaku ${doc.effectiveDate}`
+                                : `Diperbarui ${doc.updatedAt}`}
+                            </span>
+                            {doc.issuer && <span>Penyusun: {doc.issuer}</span>}
+                            {doc.attachmentUrl && (
+                              <span className="inline-flex items-center gap-1 font-medium text-emerald-700">
+                                <Paperclip className="h-3 w-3" />
+                                {doc.attachmentName || 'Berkas Terlampir'}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setDocPreviewModal(doc)}
+                            className="inline-flex items-center gap-1 rounded border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                          >
+                            <Eye className="h-3 w-3" />
+                            Baca
+                          </button>
+
+                          {safeAttachment !== '#' && (
+                            <a
+                              href={safeAttachment}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              download={doc.attachmentName || undefined}
+                              className="inline-flex items-center gap-1 rounded border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-800 hover:bg-emerald-100"
+                            >
+                              <Download className="h-3 w-3" />
+                              Unduh
+                            </a>
+                          )}
+
+                          <button
+                            type="button"
+                            onClick={() => startEditDoc(doc)}
+                            className="inline-flex items-center gap-1 rounded border border-blue-200 px-2.5 py-1 text-xs font-medium text-blue-800 hover:bg-blue-50"
+                          >
+                            <Pencil className="h-3 w-3" />
+                            Edit
+                          </button>
+
+                          {isConfirmingDelete ? (
+                            <div className="inline-flex items-center gap-1 rounded border border-red-300 bg-red-50 px-2 py-0.5">
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() =>
+                                  runAction(
+                                    async () => {
+                                      await api.adminDeleteDocument(doc.id);
+                                      if (editingDocId === doc.id) resetDocForm();
+                                      setConfirmDeleteDocId(null);
+                                    },
+                                    `Dokumen "${doc.title}" berhasil dihapus.`,
+                                    'Gagal menghapus dokumen.'
+                                  )
+                                }
+                                className="text-[11px] font-bold text-red-700 hover:underline disabled:opacity-50"
+                              >
+                                Konfirmasi Hapus
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteDocId(null)}
+                                className="text-[11px] text-slate-600 hover:text-slate-900"
+                              >
+                                Batal
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => setConfirmDeleteDocId(doc.id)}
+                              className="inline-flex items-center gap-1 rounded border border-red-200 px-2.5 py-1 text-xs font-medium text-red-700 hover:bg-red-50 disabled:opacity-50"
+                            >
+                              <Trash2 className="h-3 w-3" />
+                              Hapus
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {docPreviewModal && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
+            <div className="max-h-[88vh] w-full max-w-2xl overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-xl">
+              <div className="flex items-start justify-between gap-3 border-b border-slate-200 px-6 py-4">
                 <div>
                   <p className="text-xs font-semibold text-blue-900">
-                    {doc.category} · {doc.version} · {doc.memberOnly ? 'Khusus Anggota' : 'Publik'}
+                    {docPreviewModal.category} · {docPreviewModal.version} ·{' '}
+                    {docPreviewModal.status || 'Berlaku'}
+                    {docPreviewModal.documentNumber ? ` · No. ${docPreviewModal.documentNumber}` : ''}
                   </p>
-                  <h3 className="mt-1 text-sm font-bold text-slate-900">{doc.title}</h3>
-                  <p className="mt-1 text-xs text-slate-600">{doc.summary}</p>
+                  <h3 className="mt-0.5 text-base font-bold text-slate-900">
+                    {docPreviewModal.title}
+                  </h3>
                 </div>
                 <button
                   type="button"
-                  disabled={busy}
-                  onClick={() =>
-                    runAction(
-                      () => api.adminDeleteDocument(doc.id).then(() => undefined),
-                      `Dokumen "${doc.title}" berhasil dihapus.`,
-                      'Gagal menghapus dokumen.'
-                    )
-                  }
-                  className="rounded border border-red-200 p-1.5 text-red-700 hover:bg-red-50 disabled:opacity-50"
+                  onClick={() => setDocPreviewModal(null)}
+                  className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
                 >
-                  <Trash2 className="h-3.5 w-3.5" />
+                  <X className="h-4 w-4" />
                 </button>
               </div>
-            ))}
+              <div className="space-y-4 p-6">
+                <div className="grid grid-cols-2 gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs sm:grid-cols-4">
+                  <div>
+                    <p className="text-[11px] text-slate-500">Akses</p>
+                    <p className="font-semibold text-slate-900">
+                      {docPreviewModal.memberOnly ? 'Khusus Anggota' : 'Publik'}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-[11px] text-slate-500">Berlaku / Update</p>
+                    <p className="font-mono font-semibold text-slate-900">
+                      {docPreviewModal.effectiveDate || docPreviewModal.updatedAt}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-[11px] text-slate-500">Ukuran Berkas</p>
+                    <p className="font-mono font-semibold text-slate-900">
+                      {docPreviewModal.fileSize}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-[11px] text-slate-500">Penyusun</p>
+                    <p className="font-semibold text-slate-900">
+                      {docPreviewModal.issuer || 'Pengurus SPM'}
+                    </p>
+                  </div>
+                </div>
+
+                <div>
+                  <p className="mb-1 text-xs font-semibold text-slate-700">Ringkasan Dokumen</p>
+                  <p className="text-sm text-slate-700">{docPreviewModal.summary}</p>
+                </div>
+
+                <div>
+                  <p className="mb-1 text-xs font-semibold text-slate-700">
+                    Pratinjau Isi / Naskah Pokok
+                  </p>
+                  <div className="rounded-lg border border-slate-200 bg-slate-50 p-4 font-serif text-sm leading-relaxed whitespace-pre-line text-slate-800">
+                    {docPreviewModal.contentPreview || docPreviewModal.summary}
+                  </div>
+                </div>
+
+                {docPreviewModal.attachmentUrl &&
+                  safeHrefUrl(docPreviewModal.attachmentUrl) !== '#' && (
+                    <div className="flex items-center justify-between gap-3 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs">
+                      <span className="truncate font-medium text-emerald-900">
+                        Lampiran: {docPreviewModal.attachmentName || 'Berkas Dokumen'}
+                      </span>
+                      <a
+                        href={safeHrefUrl(docPreviewModal.attachmentUrl)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        download={docPreviewModal.attachmentName || undefined}
+                        className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-emerald-700 px-3 py-1.5 font-semibold text-white hover:bg-emerald-800"
+                      >
+                        <Download className="h-3.5 w-3.5" />
+                        Unduh / Buka
+                      </a>
+                    </div>
+                  )}
+              </div>
+            </div>
           </div>
-        </div>
+        )}
       </div>
     );
   }
@@ -1738,10 +3041,10 @@ export const AdminContent: React.FC<AdminContentProps> = ({ mode, data, onRefres
                 />
               </div>
 
-              {newsImageUrl && (
+              {safeImageUrl(newsImageUrl) && (
                 <div className="relative overflow-hidden rounded-lg border border-slate-200 bg-white">
                   <img
-                    src={newsImageUrl}
+                    src={safeImageUrl(newsImageUrl)}
                     alt={newsImageCaption || 'Pratinjau foto berita'}
                     className="h-40 w-full object-cover"
                   />
@@ -1780,7 +3083,7 @@ export const AdminContent: React.FC<AdminContentProps> = ({ mode, data, onRefres
                   <div className="mt-2 grid grid-cols-3 gap-2">
                     {newsGalleryUrls.map((url, idx) => (
                       <div key={idx} className="group relative overflow-hidden rounded-md border border-slate-200 bg-white">
-                        <img src={url} alt={`Galeri ${idx + 1}`} className="h-16 w-full object-cover" />
+                        <img src={safeImageUrl(url)} alt={`Galeri ${idx + 1}`} className="h-16 w-full object-cover" />
                         <button
                           type="button"
                           onClick={() => setNewsGalleryUrls((prev) => prev.filter((_, i) => i !== idx))}
@@ -1862,7 +3165,7 @@ export const AdminContent: React.FC<AdminContentProps> = ({ mode, data, onRefres
                           href={safeHrefUrl(att.url)}
                           download={att.name}
                           target="_blank"
-                          rel="noreferrer"
+                          rel="noopener noreferrer"
                           className="rounded border border-slate-200 p-1 text-slate-600 hover:bg-slate-50"
                           title="Unduh / Pratinjau"
                         >
@@ -1983,9 +3286,9 @@ export const AdminContent: React.FC<AdminContentProps> = ({ mode, data, onRefres
                   >
                     <div className="flex items-start justify-between gap-4">
                       <div className="flex gap-3.5 min-w-0 flex-1">
-                        {n.imageUrl && (
+                        {safeImageUrl(n.imageUrl) && (
                           <img
-                            src={n.imageUrl}
+                            src={safeImageUrl(n.imageUrl)}
                             alt={n.title}
                             className="hidden h-20 w-24 shrink-0 rounded-lg border border-slate-200 object-cover sm:block"
                           />
@@ -2740,9 +4043,9 @@ export const AdminContent: React.FC<AdminContentProps> = ({ mode, data, onRefres
                   <div>
                     {/* Visual Thumbnail / Document Header */}
                     <div className="relative aspect-16/10 w-full overflow-hidden border-b border-slate-100 bg-slate-50">
-                      {asset.kind === 'photo' && !imgFailed ? (
+                      {asset.kind === 'photo' && !imgFailed && safeImageUrl(asset.url) ? (
                         <img
-                          src={asset.url}
+                          src={safeImageUrl(asset.url)}
                           alt={asset.caption || asset.name}
                           referrerPolicy="no-referrer"
                           onError={() => setBrokenImageIds((prev) => ({ ...prev, [asset.id]: true }))}
@@ -2942,9 +4245,9 @@ export const AdminContent: React.FC<AdminContentProps> = ({ mode, data, onRefres
                       </td>
                       <td className="px-4 py-3">
                         <div className="flex items-center gap-3 min-w-[200px]">
-                          {asset.kind === 'photo' && !imgFailed ? (
+                          {asset.kind === 'photo' && !imgFailed && safeImageUrl(asset.url) ? (
                             <img
-                              src={asset.url}
+                              src={safeImageUrl(asset.url)}
                               alt={asset.name}
                               referrerPolicy="no-referrer"
                               onError={() => setBrokenImageIds((prev) => ({ ...prev, [asset.id]: true }))}
@@ -3067,10 +4370,10 @@ export const AdminContent: React.FC<AdminContentProps> = ({ mode, data, onRefres
               </div>
 
               <div className="p-6 space-y-4">
-                {previewMediaAsset.kind === 'photo' ? (
+                {previewMediaAsset.kind === 'photo' && safeImageUrl(previewMediaAsset.url) ? (
                   <div className="overflow-hidden rounded-lg border border-slate-200 bg-slate-950">
                     <img
-                      src={previewMediaAsset.url}
+                      src={safeImageUrl(previewMediaAsset.url)}
                       alt={previewMediaAsset.caption || previewMediaAsset.name}
                       referrerPolicy="no-referrer"
                       className="max-h-[420px] w-full object-contain"
@@ -3167,18 +4470,56 @@ export const AdminContent: React.FC<AdminContentProps> = ({ mode, data, onRefres
   }
 
   // PENGUMUMAN
-  const handleCreateAnnouncement = async (e: React.FormEvent) => {
-    e.preventDefault();
-    await runAction(
-      async () => {
-        await api.adminCreateAnnouncement({ title: annTitle, content: annContent, priority: annPriority });
-        setAnnTitle('');
-        setAnnContent('');
-      },
-      'Pengumuman resmi berhasil diterbitkan & notifikasi dikirim ke seluruh anggota.',
-      'Gagal menerbitkan pengumuman.'
-    );
+  const resetAnnForm = () => {
+    setEditingAnnId(null);
+    setAnnTitle('');
+    setAnnContent('');
+    setAnnPriority('penting');
   };
+
+  const startEditAnn = (a: (typeof data.announcements)[number]) => {
+    setEditingAnnId(a.id);
+    setAnnTitle(a.title);
+    setAnnContent(a.content);
+    setAnnPriority(a.priority);
+  };
+
+  const handleSubmitAnnouncement = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (editingAnnId) {
+      await runAction(
+        async () => {
+          await api.adminUpdateAnnouncement(editingAnnId, {
+            title: annTitle,
+            content: annContent,
+            priority: annPriority,
+          });
+          resetAnnForm();
+        },
+        'Pengumuman resmi berhasil diperbarui.',
+        'Gagal memperbarui pengumuman.'
+      );
+    } else {
+      await runAction(
+        async () => {
+          await api.adminCreateAnnouncement({ title: annTitle, content: annContent, priority: annPriority });
+          resetAnnForm();
+        },
+        'Pengumuman resmi berhasil diterbitkan & notifikasi dikirim ke seluruh anggota.',
+        'Gagal menerbitkan pengumuman.'
+      );
+    }
+  };
+
+  const filteredAnnouncements = data.announcements.filter((a) => {
+    if (annStatusFilter === 'active' && !a.active) return false;
+    if (annStatusFilter === 'archived' && a.active) return false;
+    if (annSearch.trim()) {
+      const q = annSearch.trim().toLowerCase();
+      if (!a.title.toLowerCase().includes(q) && !a.content.toLowerCase().includes(q)) return false;
+    }
+    return true;
+  });
 
   return (
     <div className="space-y-6">
@@ -3189,45 +4530,134 @@ export const AdminContent: React.FC<AdminContentProps> = ({ mode, data, onRefres
       {feedbackBanner}
 
       <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">
-        <form onSubmit={handleCreateAnnouncement} className="lg:col-span-5 space-y-3 rounded-xl border border-slate-200 bg-white p-6 self-start">
-          <h2 className="text-base font-bold text-slate-900">Buat Pengumuman Baru</h2>
+        <form onSubmit={handleSubmitAnnouncement} className="lg:col-span-5 space-y-3 rounded-xl border border-slate-200 bg-white p-6 self-start">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-base font-bold text-slate-900">
+              {editingAnnId ? 'Ubah Pengumuman Resmi' : 'Buat Pengumuman Baru'}
+            </h2>
+            {editingAnnId && (
+              <button
+                type="button"
+                onClick={resetAnnForm}
+                className="text-xs font-semibold text-slate-500 hover:text-slate-800"
+              >
+                Batal Ubah
+              </button>
+            )}
+          </div>
           <input type="text" required value={annTitle} onChange={(e) => setAnnTitle(e.target.value)} placeholder="Judul Pengumuman" className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
           <select value={annPriority} onChange={(e) => setAnnPriority(e.target.value as 'penting' | 'reguler')} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">
             <option value="penting">Penting (Banner Beranda)</option>
             <option value="reguler">Reguler</option>
           </select>
           <textarea rows={4} required value={annContent} onChange={(e) => setAnnContent(e.target.value)} placeholder="Isi pengumuman..." className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
-          <button type="submit" disabled={busy} className="w-full rounded-lg bg-blue-900 py-2.5 text-sm font-semibold text-white">
-            Terbitkan Pengumuman
+          <button type="submit" disabled={busy} className="w-full rounded-lg bg-blue-900 py-2.5 text-sm font-semibold text-white hover:bg-blue-950 disabled:opacity-50">
+            {editingAnnId ? 'Simpan Perubahan' : 'Terbitkan Pengumuman'}
           </button>
         </form>
 
         <div className="lg:col-span-7 space-y-3">
-          {data.announcements.map((a) => (
-            <div key={a.id} className="flex items-start justify-between gap-4 rounded-xl border border-slate-200 bg-white p-5">
-              <div>
-                <p className="text-xs font-semibold text-blue-900 uppercase">
-                  {a.priority} · {a.publishedAt} · {a.active ? 'Aktif' : 'Diarsipkan'}
-                </p>
-                <h3 className="mt-1 text-sm font-bold text-slate-900">{a.title}</h3>
-                <p className="mt-1 text-xs text-slate-600">{a.content}</p>
-              </div>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() =>
-                  runAction(
-                    () => api.adminToggleAnnouncement(a.id, !a.active).then(() => undefined),
-                    `Status pengumuman "${a.title}" diperbarui.`,
-                    'Gagal mengubah status pengumuman.'
-                  )
-                }
-                className="shrink-0 rounded border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-              >
-                {a.active ? 'Arsipkan' : 'Aktifkan'}
-              </button>
+          <div className="grid grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-white p-3.5 sm:grid-cols-12 sm:items-center">
+            <div className="relative sm:col-span-7">
+              <Search className="pointer-events-none absolute top-2.5 left-3 h-4 w-4 text-slate-400" />
+              <input
+                type="text"
+                value={annSearch}
+                onChange={(e) => setAnnSearch(e.target.value)}
+                placeholder="Cari judul atau isi pengumuman..."
+                className="w-full rounded-lg border border-slate-300 py-1.5 pr-3 pl-9 text-xs focus:border-blue-900 focus:outline-hidden"
+              />
             </div>
-          ))}
+            <select
+              value={annStatusFilter}
+              onChange={(e) => setAnnStatusFilter(e.target.value as 'all' | 'active' | 'archived')}
+              className="sm:col-span-5 rounded-lg border border-slate-300 px-3 py-1.5 text-xs focus:border-blue-900 focus:outline-hidden"
+            >
+              <option value="all">Semua Status ({data.announcements.length})</option>
+              <option value="active">Aktif</option>
+              <option value="archived">Diarsipkan</option>
+            </select>
+          </div>
+
+          {filteredAnnouncements.length === 0 ? (
+            <div className="rounded-xl border border-slate-200 bg-white p-8 text-center text-xs text-slate-500">
+              Tidak ada pengumuman yang sesuai dengan filter.
+            </div>
+          ) : (
+            filteredAnnouncements.map((a) => (
+              <div key={a.id} className="flex items-start justify-between gap-4 rounded-xl border border-slate-200 bg-white p-5">
+                <div>
+                  <p className="text-xs font-semibold text-blue-900 uppercase">
+                    {a.priority} · {a.publishedAt} · {a.active ? 'Aktif' : 'Diarsipkan'}
+                  </p>
+                  <h3 className="mt-1 text-sm font-bold text-slate-900">{a.title}</h3>
+                  <p className="mt-1 text-xs text-slate-600">{a.content}</p>
+                </div>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => startEditAnn(a)}
+                    title="Ubah Pengumuman"
+                    className="rounded border border-slate-200 p-1.5 text-slate-700 hover:bg-slate-50"
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() =>
+                      runAction(
+                        () => api.adminToggleAnnouncement(a.id, !a.active).then(() => undefined),
+                        `Status pengumuman "${a.title}" diperbarui.`,
+                        'Gagal mengubah status pengumuman.'
+                      )
+                    }
+                    className="rounded border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                  >
+                    {a.active ? 'Arsipkan' : 'Aktifkan'}
+                  </button>
+                  {confirmDeleteAnnId === a.id ? (
+                    <div className="inline-flex items-center gap-1">
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() =>
+                          runAction(
+                            async () => {
+                              await api.adminDeleteAnnouncement(a.id);
+                              setConfirmDeleteAnnId(null);
+                              if (editingAnnId === a.id) resetAnnForm();
+                            },
+                            `Pengumuman "${a.title}" berhasil dihapus.`,
+                            'Gagal menghapus pengumuman.'
+                          )
+                        }
+                        className="rounded bg-red-600 px-2 py-1 text-[11px] font-semibold text-white hover:bg-red-700 disabled:opacity-50"
+                      >
+                        Yakin
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteAnnId(null)}
+                        className="rounded border border-slate-200 px-2 py-1 text-[11px] font-medium text-slate-600"
+                      >
+                        Batal
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteAnnId(a.id)}
+                      title="Hapus Pengumuman"
+                      className="rounded border border-red-200 p-1.5 text-red-700 hover:bg-red-50"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))
+          )}
         </div>
       </div>
     </div>

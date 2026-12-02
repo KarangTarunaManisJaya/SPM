@@ -30,6 +30,9 @@ import {
   Menu,
   X,
   Loader2,
+  Eye,
+  EyeOff,
+  KeyRound,
 } from 'lucide-react';
 import QRCode from 'qrcode';
 import { assetUrl } from '../../lib/assetUrl';
@@ -150,6 +153,17 @@ export const PortalSidebarApp: React.FC<PortalSidebarAppProps> = ({
   const [profileSaved, setProfileSaved] = useState('');
   const [profileError, setProfileError] = useState('');
   const [profileBusy, setProfileBusy] = useState(false);
+
+  // Password change state
+  const [currentPw, setCurrentPw] = useState('');
+  const [newPw, setNewPw] = useState('');
+  const [confirmPw, setConfirmPw] = useState('');
+  const [showCurrentPw, setShowCurrentPw] = useState(false);
+  const [showNewPw, setShowNewPw] = useState(false);
+  const [pwBusy, setPwBusy] = useState(false);
+  const [pwSaved, setPwSaved] = useState('');
+  const [pwError, setPwError] = useState('');
+
   const [pdfBusy, setPdfBusy] = useState(false);
   const [ktaFeedback, setKtaFeedback] = useState('');
   const [ktaError, setKtaError] = useState('');
@@ -510,6 +524,32 @@ export const PortalSidebarApp: React.FC<PortalSidebarAppProps> = ({
       setProfileError(err instanceof Error ? err.message : 'Gagal memperbarui profil.');
     } finally {
       setProfileBusy(false);
+    }
+  };
+
+  const handleChangePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPwSaved('');
+    setPwError('');
+    if (newPw.length < 6) {
+      setPwError('Kata sandi baru minimal 6 karakter.');
+      return;
+    }
+    if (newPw !== confirmPw) {
+      setPwError('Konfirmasi kata sandi baru tidak cocok.');
+      return;
+    }
+    setPwBusy(true);
+    try {
+      await api.changePassword({ currentPassword: currentPw, newPassword: newPw });
+      setCurrentPw('');
+      setNewPw('');
+      setConfirmPw('');
+      setPwSaved('Kata sandi akun berhasil diperbarui.');
+    } catch (err) {
+      setPwError(err instanceof Error ? err.message : 'Gagal memperbarui kata sandi.');
+    } finally {
+      setPwBusy(false);
     }
   };
 
@@ -889,152 +929,249 @@ export const PortalSidebarApp: React.FC<PortalSidebarAppProps> = ({
 
             {/* 2. PROFIL SAYA */}
             {activeTab === 'profil' && (
-              <div className="max-w-2xl rounded-xl border border-slate-200 bg-white p-6 sm:p-8" aria-busy={profileBusy}>
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div>
-                    <h1 className="text-xl font-bold text-slate-900">Profil Saya</h1>
-                    <p className="mt-1 text-sm text-slate-500">
-                      Perbarui informasi kontak, departemen unit kerja, dan jadwal shift Anda.
-                    </p>
+              <div className="max-w-2xl space-y-6">
+                <div className="rounded-xl border border-slate-200 bg-white p-6 sm:p-8" aria-busy={profileBusy}>
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <h1 className="text-xl font-bold text-slate-900">Profil Saya</h1>
+                      <p className="mt-1 text-sm text-slate-500">
+                        Perbarui informasi kontak, departemen unit kerja, dan jadwal shift Anda.
+                      </p>
+                    </div>
+                    {profileBusy && (
+                      <span
+                        role="status"
+                        aria-live="polite"
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-900"
+                      >
+                        <Loader2 className="h-3.5 w-3.5 animate-spin text-blue-700" />
+                        Menyimpan data...
+                      </span>
+                    )}
                   </div>
-                  {profileBusy && (
-                    <span
-                      role="status"
-                      aria-live="polite"
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-900"
+
+                  <form onSubmit={handleSaveProfile} className="mt-6 space-y-4">
+                    {profileBusy && (
+                      <div
+                        role="status"
+                        aria-live="polite"
+                        className="flex items-center gap-2.5 rounded-lg border border-blue-200 bg-blue-50/80 px-4 py-2.5 text-xs font-medium text-blue-900"
+                      >
+                        <Loader2 className="h-4 w-4 shrink-0 animate-spin text-blue-700" />
+                        <span>Sedang memperbarui data profil Anda ke server, mohon tunggu sebentar...</span>
+                      </div>
+                    )}
+                    {!profileBusy && profileSaved && (
+                      <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-medium text-emerald-800">
+                        {profileSaved}
+                      </div>
+                    )}
+                    {!profileBusy && profileError && (
+                      <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-2.5 text-xs font-medium text-red-700">
+                        {profileError}
+                      </div>
+                    )}
+
+                    {profileBusy ? (
+                      <div className="space-y-4" aria-hidden="true">
+                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                          <div>
+                            <div className="mb-1.5 h-3.5 w-24 animate-pulse rounded bg-slate-200" />
+                            <div className="h-[38px] w-full animate-pulse rounded-lg bg-slate-200/80" />
+                          </div>
+                          <div>
+                            <div className="mb-1.5 h-3.5 w-36 animate-pulse rounded bg-slate-200" />
+                            <div className="h-[38px] w-full animate-pulse rounded-lg bg-slate-200/80" />
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                          <div>
+                            <div className="mb-1.5 h-3.5 w-20 animate-pulse rounded bg-slate-200" />
+                            <div className="h-[38px] w-full animate-pulse rounded-lg bg-slate-200/80" />
+                          </div>
+                          <div>
+                            <div className="mb-1.5 h-3.5 w-20 animate-pulse rounded bg-slate-200" />
+                            <div className="h-[38px] w-full animate-pulse rounded-lg bg-slate-200/80" />
+                          </div>
+                        </div>
+
+                        <div>
+                          <div className="mb-1.5 h-3.5 w-28 animate-pulse rounded bg-slate-200" />
+                          <div className="h-[38px] w-full animate-pulse rounded-lg bg-slate-200/80" />
+                        </div>
+                      </div>
+                    ) : (
+                      <>
+                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                          <div>
+                            <label className="mb-1 block text-xs font-medium text-slate-700">Nama Lengkap</label>
+                            <input
+                              type="text"
+                              required
+                              value={profileName}
+                              onChange={(e) => setProfileName(e.target.value)}
+                              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-900 focus:outline-hidden"
+                            />
+                          </div>
+                          <div>
+                            <label className="mb-1 block text-xs font-medium text-slate-700">Nomor WhatsApp / Telepon</label>
+                            <input
+                              type="text"
+                              value={profilePhone}
+                              onChange={(e) => setProfilePhone(e.target.value)}
+                              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-900 focus:outline-hidden"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                          <div>
+                            <label className="mb-1 block text-xs font-medium text-slate-700">Departemen</label>
+                            <select
+                              value={profileDept}
+                              onChange={(e) => setProfileDept(e.target.value)}
+                              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-900 focus:outline-hidden"
+                            >
+                              {departments.filter((d) => d.active).map((d) => (
+                                <option key={d.id} value={d.id}>
+                                  {d.name}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                          <div>
+                            <label className="mb-1 block text-xs font-medium text-slate-700">Shift Kerja</label>
+                            <select
+                              value={profileShift}
+                              onChange={(e) => setProfileShift(e.target.value as typeof profileShift)}
+                              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-900 focus:outline-hidden"
+                            >
+                              <option value="Shift 1 (Pagi)">Shift 1 (Pagi)</option>
+                              <option value="Shift 2 (Siang)">Shift 2 (Siang)</option>
+                              <option value="Shift 3 (Malam)">Shift 3 (Malam)</option>
+                              <option value="Non-Shift (Office)">Non-Shift (Office)</option>
+                            </select>
+                          </div>
+                        </div>
+
+                        <div>
+                          <label className="mb-1 block text-xs font-medium text-slate-700">Jabatan Fungsional</label>
+                          <input
+                            type="text"
+                            value={profilePosition}
+                            onChange={(e) => setProfilePosition(e.target.value)}
+                            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-900 focus:outline-hidden"
+                          />
+                        </div>
+                      </>
+                    )}
+
+                    <button
+                      type="submit"
+                      disabled={profileBusy}
+                      className="inline-flex items-center gap-2 rounded-lg bg-blue-900 px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-blue-950 disabled:cursor-not-allowed disabled:opacity-60"
                     >
-                      <Loader2 className="h-3.5 w-3.5 animate-spin text-blue-700" />
-                      Menyimpan data...
-                    </span>
-                  )}
+                      {profileBusy && <Loader2 className="h-4 w-4 animate-spin" />}
+                      {profileBusy ? 'Menyimpan...' : 'Simpan Perubahan Profil'}
+                    </button>
+                  </form>
                 </div>
 
-                <form onSubmit={handleSaveProfile} className="mt-6 space-y-4">
-                  {profileBusy && (
-                    <div
-                      role="status"
-                      aria-live="polite"
-                      className="flex items-center gap-2.5 rounded-lg border border-blue-200 bg-blue-50/80 px-4 py-2.5 text-xs font-medium text-blue-900"
-                    >
-                      <Loader2 className="h-4 w-4 shrink-0 animate-spin text-blue-700" />
-                      <span>Sedang memperbarui data profil Anda ke server, mohon tunggu sebentar...</span>
+                <div className="rounded-xl border border-slate-200 bg-white p-6 sm:p-8">
+                  <div className="flex items-center gap-2.5">
+                    <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-slate-100 text-blue-900">
+                      <KeyRound className="h-4 w-4" />
                     </div>
-                  )}
-                  {!profileBusy && profileSaved && (
-                    <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-medium text-emerald-800">
-                      {profileSaved}
+                    <div>
+                      <h2 className="text-base font-bold text-slate-900">Keamanan &amp; Ubah Kata Sandi</h2>
+                      <p className="text-xs text-slate-500">
+                        Ganti kata sandi akun Anda secara berkala. Sesi perangkat lain otomatis dicabut setelah perubahan.
+                      </p>
                     </div>
-                  )}
-                  {!profileBusy && profileError && (
-                    <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-2.5 text-xs font-medium text-red-700">
-                      {profileError}
-                    </div>
-                  )}
+                  </div>
 
-                  {profileBusy ? (
-                    <div className="space-y-4" aria-hidden="true">
-                      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                        <div>
-                          <div className="mb-1.5 h-3.5 w-24 animate-pulse rounded bg-slate-200" />
-                          <div className="h-[38px] w-full animate-pulse rounded-lg bg-slate-200/80" />
-                        </div>
-                        <div>
-                          <div className="mb-1.5 h-3.5 w-36 animate-pulse rounded bg-slate-200" />
-                          <div className="h-[38px] w-full animate-pulse rounded-lg bg-slate-200/80" />
-                        </div>
+                  <form onSubmit={handleChangePassword} className="mt-5 space-y-4">
+                    {pwSaved && (
+                      <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-medium text-emerald-800">
+                        {pwSaved}
                       </div>
+                    )}
+                    {pwError && (
+                      <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-2.5 text-xs font-medium text-red-700">
+                        {pwError}
+                      </div>
+                    )}
 
-                      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                        <div>
-                          <div className="mb-1.5 h-3.5 w-20 animate-pulse rounded bg-slate-200" />
-                          <div className="h-[38px] w-full animate-pulse rounded-lg bg-slate-200/80" />
-                        </div>
-                        <div>
-                          <div className="mb-1.5 h-3.5 w-20 animate-pulse rounded bg-slate-200" />
-                          <div className="h-[38px] w-full animate-pulse rounded-lg bg-slate-200/80" />
-                        </div>
-                      </div>
-
-                      <div>
-                        <div className="mb-1.5 h-3.5 w-28 animate-pulse rounded bg-slate-200" />
-                        <div className="h-[38px] w-full animate-pulse rounded-lg bg-slate-200/80" />
-                      </div>
-                    </div>
-                  ) : (
-                    <>
-                      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                        <div>
-                          <label className="mb-1 block text-xs font-medium text-slate-700">Nama Lengkap</label>
-                          <input
-                            type="text"
-                            required
-                            value={profileName}
-                            onChange={(e) => setProfileName(e.target.value)}
-                            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-900 focus:outline-hidden"
-                          />
-                        </div>
-                        <div>
-                          <label className="mb-1 block text-xs font-medium text-slate-700">Nomor WhatsApp / Telepon</label>
-                          <input
-                            type="text"
-                            value={profilePhone}
-                            onChange={(e) => setProfilePhone(e.target.value)}
-                            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-900 focus:outline-hidden"
-                          />
-                        </div>
-                      </div>
-
-                      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                        <div>
-                          <label className="mb-1 block text-xs font-medium text-slate-700">Departemen</label>
-                          <select
-                            value={profileDept}
-                            onChange={(e) => setProfileDept(e.target.value)}
-                            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-900 focus:outline-hidden"
-                          >
-                            {departments.filter((d) => d.active).map((d) => (
-                              <option key={d.id} value={d.id}>
-                                {d.name}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                        <div>
-                          <label className="mb-1 block text-xs font-medium text-slate-700">Shift Kerja</label>
-                          <select
-                            value={profileShift}
-                            onChange={(e) => setProfileShift(e.target.value as typeof profileShift)}
-                            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-900 focus:outline-hidden"
-                          >
-                            <option value="Shift 1 (Pagi)">Shift 1 (Pagi)</option>
-                            <option value="Shift 2 (Siang)">Shift 2 (Siang)</option>
-                            <option value="Shift 3 (Malam)">Shift 3 (Malam)</option>
-                            <option value="Non-Shift (Office)">Non-Shift (Office)</option>
-                          </select>
-                        </div>
-                      </div>
-
-                      <div>
-                        <label className="mb-1 block text-xs font-medium text-slate-700">Jabatan Fungsional</label>
+                    <div>
+                      <label className="mb-1 block text-xs font-medium text-slate-700">Kata Sandi Saat Ini</label>
+                      <div className="relative">
                         <input
-                          type="text"
-                          value={profilePosition}
-                          onChange={(e) => setProfilePosition(e.target.value)}
+                          type={showCurrentPw ? 'text' : 'password'}
+                          required
+                          value={currentPw}
+                          onChange={(e) => setCurrentPw(e.target.value)}
+                          placeholder="Masukkan kata sandi saat ini"
+                          className="w-full rounded-lg border border-slate-300 px-3 py-2 pr-10 text-sm focus:border-blue-900 focus:outline-hidden"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowCurrentPw((v) => !v)}
+                          aria-label={showCurrentPw ? 'Sembunyikan kata sandi saat ini' : 'Tampilkan kata sandi saat ini'}
+                          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+                        >
+                          {showCurrentPw ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                      <div>
+                        <label className="mb-1 block text-xs font-medium text-slate-700">Kata Sandi Baru</label>
+                        <div className="relative">
+                          <input
+                            type={showNewPw ? 'text' : 'password'}
+                            required
+                            minLength={6}
+                            value={newPw}
+                            onChange={(e) => setNewPw(e.target.value)}
+                            placeholder="Minimal 6 karakter"
+                            className="w-full rounded-lg border border-slate-300 px-3 py-2 pr-10 text-sm focus:border-blue-900 focus:outline-hidden"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowNewPw((v) => !v)}
+                            aria-label={showNewPw ? 'Sembunyikan kata sandi baru' : 'Tampilkan kata sandi baru'}
+                            className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+                          >
+                            {showNewPw ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                          </button>
+                        </div>
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-xs font-medium text-slate-700">Konfirmasi Kata Sandi Baru</label>
+                        <input
+                          type={showNewPw ? 'text' : 'password'}
+                          required
+                          minLength={6}
+                          value={confirmPw}
+                          onChange={(e) => setConfirmPw(e.target.value)}
+                          placeholder="Ulangi kata sandi baru"
                           className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-900 focus:outline-hidden"
                         />
                       </div>
-                    </>
-                  )}
+                    </div>
 
-                  <button
-                    type="submit"
-                    disabled={profileBusy}
-                    className="inline-flex items-center gap-2 rounded-lg bg-blue-900 px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-blue-950 disabled:cursor-not-allowed disabled:opacity-60"
-                  >
-                    {profileBusy && <Loader2 className="h-4 w-4 animate-spin" />}
-                    {profileBusy ? 'Menyimpan...' : 'Simpan Perubahan Profil'}
-                  </button>
-                </form>
+                    <button
+                      type="submit"
+                      disabled={pwBusy}
+                      className="inline-flex items-center gap-2 rounded-lg bg-slate-900 px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-60"
+                    >
+                      {pwBusy && <Loader2 className="h-4 w-4 animate-spin" />}
+                      {pwBusy ? 'Memproses...' : 'Perbarui Kata Sandi'}
+                    </button>
+                  </form>
+                </div>
               </div>
             )}
 

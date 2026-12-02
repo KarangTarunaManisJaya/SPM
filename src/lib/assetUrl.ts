@@ -11,16 +11,40 @@ export function safeHrefUrl(raw?: string): string {
   if (typeof raw !== 'string') return '#';
   const trimmed = raw.trim();
   if (!trimmed) return '#';
-  if (trimmed.startsWith('/') && !trimmed.startsWith('//')) return assetUrl(trimmed);
-  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  if (trimmed.startsWith('/') && !trimmed.startsWith('//')) {
+    return trimmed.length <= 2048 ? assetUrl(trimmed) : '#';
+  }
+  if (/^https?:\/\//i.test(trimmed)) {
+    return trimmed.length <= 2048 ? trimmed : '#';
+  }
   if (
-    /^data:(image\/(png|jpeg|jpg|webp|gif)|application\/(pdf|msword|vnd\.openxmlformats-officedocument\.[^;]+|vnd\.ms-excel|vnd\.ms-powerpoint|octet-stream)|text\/(plain|csv));base64,[A-Za-z0-9+/=]+$/i.test(
+    trimmed.length <= 5_000_000 &&
+    (/^data:(image\/(png|jpeg|jpg|webp|gif)|application\/(pdf|msword|vnd\.openxmlformats-officedocument\.[^;]+|vnd\.ms-excel|vnd\.ms-powerpoint|octet-stream)|text\/(plain|csv));base64,[A-Za-z0-9+/=]+$/i.test(
       trimmed
     ) ||
-    /^data:text\/(plain|csv);charset=utf-8,/i.test(trimmed)
+      /^data:text\/(plain|csv);charset=utf-8,/i.test(trimmed))
   ) {
     return trimmed;
   }
   return '#';
+}
+
+export function safeImageUrl(raw?: string): string {
+  if (typeof raw !== 'string') return '';
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  if (trimmed.startsWith('/') && !trimmed.startsWith('//')) {
+    return trimmed.length <= 2048 ? assetUrl(trimmed) : '';
+  }
+  if (/^https?:\/\//i.test(trimmed)) {
+    return trimmed.length <= 2048 ? trimmed : '';
+  }
+  if (
+    trimmed.length <= 5_000_000 &&
+    /^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(trimmed)
+  ) {
+    return trimmed;
+  }
+  return '';
 }
 

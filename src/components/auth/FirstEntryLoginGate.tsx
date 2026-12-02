@@ -56,6 +56,14 @@ export const FirstEntryLoginGate: React.FC<FirstEntryLoginGateProps> = ({
     setLogoError(false);
   }, [settings.logoUrl]);
 
+  useEffect(() => {
+    const activeDepts = departments.filter((d) => d.active);
+    const pool = activeDepts.length > 0 ? activeDepts : departments;
+    if (pool.length > 0 && (!departmentId || !pool.some((d) => d.id === departmentId))) {
+      setDepartmentId(pool[0].id);
+    }
+  }, [departments, departmentId]);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
@@ -428,14 +436,25 @@ export const FirstEntryLoginGate: React.FC<FirstEntryLoginGateProps> = ({
                       <label className="mb-1 block text-xs font-medium text-slate-700">
                         Buat Kata Sandi
                       </label>
-                      <input
-                        type="password"
-                        required
-                        value={password}
-                        onChange={(e) => setPassword(e.target.value)}
-                        placeholder="Minimal 6 karakter"
-                        className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-900 focus:outline-hidden"
-                      />
+                      <div className="relative">
+                        <input
+                          type={showPassword ? 'text' : 'password'}
+                          required
+                          autoComplete="new-password"
+                          value={password}
+                          onChange={(e) => setPassword(e.target.value)}
+                          placeholder="Minimal 6 karakter"
+                          className="w-full rounded-lg border border-slate-300 py-2 pl-3 pr-10 text-sm focus:border-blue-900 focus:outline-hidden"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowPassword(!showPassword)}
+                          aria-label={showPassword ? 'Sembunyikan kata sandi' : 'Lihat kata sandi'}
+                          className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md p-1 text-slate-400 hover:text-slate-700"
+                        >
+                          {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                        </button>
+                      </div>
                     </div>
                   </div>
                 )}

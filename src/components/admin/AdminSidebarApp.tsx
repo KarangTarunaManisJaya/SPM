@@ -27,6 +27,8 @@ import {
   TrendingUp,
   ListFilter,
   Images,
+  Trash2,
+  CheckCircle2,
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -592,6 +594,10 @@ export const AdminSidebarApp: React.FC<AdminSidebarAppProps> = ({
   const [targetBusy, setTargetBusy] = useState(false);
   const [targetError, setTargetError] = useState('');
   const [targetNotice, setTargetNotice] = useState('');
+  const [msgFilter, setMsgFilter] = useState<'Semua' | 'Belum Dibaca' | 'Ditindaklanjuti'>('Semua');
+  const [confirmDeleteMsgId, setConfirmDeleteMsgId] = useState<string | null>(null);
+  const [msgBusyId, setMsgBusyId] = useState<string | null>(null);
+  const [msgError, setMsgError] = useState('');
 
   const loadData = useCallback(async (silent = false) => {
     try {
@@ -1663,18 +1669,127 @@ export const AdminSidebarApp: React.FC<AdminSidebarAppProps> = ({
                   </motion.div>
 
                   <div className="lg:col-span-5 rounded-xl border border-slate-200 bg-white p-6">
-                    <h2 className="text-base font-bold text-slate-900">Pesan Masuk Formulir Kontak</h2>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h2 className="text-base font-bold text-slate-900">Pesan Masuk Formulir Kontak</h2>
+                        <p className="text-xs text-slate-500">
+                          {data.contactMessages.filter((m) => m.status === 'Belum Dibaca').length} belum dibaca
+                        </p>
+                      </div>
+                      <select
+                        value={msgFilter}
+                        onChange={(e) => setMsgFilter(e.target.value as 'Semua' | 'Belum Dibaca' | 'Ditindaklanjuti')}
+                        className="rounded-lg border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-700"
+                      >
+                        <option value="Semua">Semua ({data.contactMessages.length})</option>
+                        <option value="Belum Dibaca">Belum Dibaca</option>
+                        <option value="Ditindaklanjuti">Ditindaklanjuti</option>
+                      </select>
+                    </div>
+                    {msgError && (
+                      <div className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700">
+                        {msgError}
+                      </div>
+                    )}
                     <div className="mt-4 divide-y divide-slate-100">
-                      {data.contactMessages.map((msg) => (
-                        <div key={msg.id} className="py-3 first:pt-0 last:pb-0">
-                          <div className="flex justify-between text-xs text-slate-500">
-                            <span className="font-semibold text-slate-900">{msg.name} · {msg.department}</span>
-                            <span className="font-mono tabular-nums">{msg.createdAt}</span>
-                          </div>
-                          <p className="mt-1 text-xs font-semibold text-blue-900">{msg.subject}</p>
-                          <p className="mt-0.5 text-xs text-slate-600">{msg.message}</p>
-                        </div>
-                      ))}
+                      {(() => {
+                        const filteredMsgs = data.contactMessages.filter(
+                          (m) => msgFilter === 'Semua' || m.status === msgFilter
+                        );
+                        if (filteredMsgs.length === 0) {
+                          return (
+                            <p className="py-6 text-center text-xs text-slate-500">
+                              Tidak ada pesan kontak untuk filter ini.
+                            </p>
+                          );
+                        }
+                        return filteredMsgs.map((msg) => {
+                          const isBusy = msgBusyId === msg.id;
+                          return (
+                            <div key={msg.id} className="py-3 first:pt-0 last:pb-0 space-y-1.5">
+                              <div className="flex justify-between gap-2 text-xs text-slate-500">
+                                <span className="font-semibold text-slate-900">{msg.name} · {msg.department}</span>
+                                <span className="font-mono tabular-nums shrink-0">{msg.createdAt}</span>
+                              </div>
+                              <p className="text-xs font-semibold text-blue-900">{msg.subject}</p>
+                              <p className="text-xs text-slate-600">{msg.message}</p>
+                              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                                <span
+                                  className={`text-[11px] font-semibold ${
+                                    msg.status === 'Ditindaklanjuti' ? 'text-emerald-700' : 'text-amber-700'
+                                  }`}
+                                >
+                                  Status: {msg.status}
+                                </span>
+                                <div className="flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    disabled={isBusy}
+                                    onClick={async () => {
+                                      setMsgBusyId(msg.id);
+                                      setMsgError('');
+                                      try {
+                                        const nextStatus =
+                                          msg.status === 'Ditindaklanjuti' ? 'Belum Dibaca' : 'Ditindaklanjuti';
+                                        await api.adminUpdateContactMessage(msg.id, nextStatus);
+                                        await loadData(true);
+                                      } catch (err) {
+                                        setMsgError(err instanceof Error ? err.message : 'Gagal memperbarui pesan.');
+                                      } finally {
+                                        setMsgBusyId(null);
+                                      }
+                                    }}
+                                    className="inline-flex items-center gap-1 rounded border border-slate-200 px-2 py-0.5 text-[11px] font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                                  >
+                                    <CheckCircle2 className="h-3 w-3" />
+                                    {msg.status === 'Ditindaklanjuti' ? 'Tandai Belum Dibaca' : 'Ditindaklanjuti'}
+                                  </button>
+                                  {confirmDeleteMsgId === msg.id ? (
+                                    <>
+                                      <button
+                                        type="button"
+                                        disabled={isBusy}
+                                        onClick={async () => {
+                                          setMsgBusyId(msg.id);
+                                          setMsgError('');
+                                          try {
+                                            await api.adminDeleteContactMessage(msg.id);
+                                            setConfirmDeleteMsgId(null);
+                                            await loadData(true);
+                                          } catch (err) {
+                                            setMsgError(err instanceof Error ? err.message : 'Gagal menghapus pesan.');
+                                          } finally {
+                                            setMsgBusyId(null);
+                                          }
+                                        }}
+                                        className="rounded bg-red-600 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-red-700 disabled:opacity-50"
+                                      >
+                                        Yakin
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => setConfirmDeleteMsgId(null)}
+                                        className="rounded border border-slate-200 px-2 py-0.5 text-[11px] font-medium text-slate-600"
+                                      >
+                                        Batal
+                                      </button>
+                                    </>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      onClick={() => setConfirmDeleteMsgId(msg.id)}
+                                      title="Hapus Pesan"
+                                      className="rounded border border-red-200 p-1 text-red-700 hover:bg-red-50"
+                                    >
+                                      <Trash2 className="h-3 w-3" />
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        });
+                      })()}
                     </div>
                   </div>
                 </div>
