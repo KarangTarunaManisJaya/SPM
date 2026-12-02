@@ -2020,27 +2020,81 @@ export function createApiApp(): Express {
   );
 
   app.post('/api/portal/chatbot', requireAuth, chatbotRateLimiter, async (req: AuthedRequest, res) => {
-    const { message, history } = (req.body || {}) as {
+    const { message, history, currentTab } = (req.body || {}) as {
       message?: string;
       history?: ChatTurn[];
+      currentTab?: string;
     };
     if (!message || typeof message !== 'string' || !message.trim()) {
       res.status(400).json({ error: 'Pertanyaan tidak boleh kosong.' });
       return;
     }
     try {
+      await syncFromTursoIfNeeded(true);
       const db = getDb();
       const result = await askSpmAssistant(
         db,
         req.authUser!,
         message.slice(0, 2000),
-        Array.isArray(history) ? history : []
+        Array.isArray(history) ? history : [],
+        { currentTab: typeof currentTab === 'string' ? currentTab.slice(0, 40) : undefined }
       );
       res.json(result);
     } catch (err) {
       const errMsg = err instanceof Error ? err.message : 'Gagal menghubungi Asisten AI SPM.';
-      const status = errMsg.includes('belum dikonfigurasi') ? 503 : 500;
+      const status = errMsg.includes('belum dikonfigurasi') || errMsg.includes('503') ? 503 : 500;
       res.status(status).json({ error: errMsg });
+    }
+  });
+
+  app.post('/api/portal/chatbot/stream', requireAuth, chatbotRateLimiter, async (req: AuthedRequest, res) => {
+    const { message, history, currentTab } = (req.body || {}) as {
+      message?: string;
+      history?: ChatTurn[];
+      currentTab?: string;
+    };
+    if (!message || typeof message !== 'string' || !message.trim()) {
+      res.status(400).json({ error: 'Pertanyaan tidak boleh kosong.' });
+      return;
+    }
+
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.flushHeaders?.();
+
+    let closed = false;
+    res.on('close', () => {
+      closed = true;
+    });
+
+    const sendEvent = (event: string, data: unknown) => {
+      if (closed || res.writableEnded) return;
+      res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+    };
+
+    try {
+      sendEvent('status', { step: 'Menghubungkan ke data live Portal SPM...' });
+      await syncFromTursoIfNeeded(true);
+      const db = getDb();
+      const result = await askSpmAssistant(
+        db,
+        req.authUser!,
+        message.slice(0, 2000),
+        Array.isArray(history) ? history : [],
+        {
+          currentTab: typeof currentTab === 'string' ? currentTab.slice(0, 40) : undefined,
+          onProgress: (ev) => sendEvent('status', { step: ev.step }),
+        }
+      );
+      sendEvent('done', result);
+    } catch (err) {
+      const errMsg = err instanceof Error ? err.message : 'Gagal menghubungi Asisten AI SPM.';
+      sendEvent('error', { error: errMsg });
+    } finally {
+      if (!res.writableEnded) {
+        res.end();
+      }
     }
   });
 

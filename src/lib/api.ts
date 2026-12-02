@@ -353,11 +353,137 @@ export const api = {
   askPortalChatbot: (payload: {
     message: string;
     history: { role: 'user' | 'model'; text: string }[];
+    currentTab?: string;
   }) =>
-    request<{ reply: string; sources: string[] }>('/api/portal/chatbot', {
+    request<{
+      reply: string;
+      sources: string[];
+      suggestedActions?: Array<{ label: string; tab: string }>;
+      followUpSuggestions?: string[];
+      checkedSteps?: string[];
+    }>('/api/portal/chatbot', {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+
+  askPortalChatbotStream: async (
+    payload: {
+      message: string;
+      history: { role: 'user' | 'model'; text: string }[];
+      currentTab?: string;
+    },
+    onStatus?: (step: string) => void
+  ): Promise<{
+    reply: string;
+    sources: string[];
+    suggestedActions?: Array<{ label: string; tab: string }>;
+    followUpSuggestions?: string[];
+    checkedSteps?: string[];
+  }> => {
+    const token = getStoredToken();
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+    };
+    if (token) {
+      headers.Authorization = `Bearer ${token}`;
+    }
+
+    let res: Response;
+    try {
+      res = await fetch(resolveApiUrl('/api/portal/chatbot/stream'), {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(payload),
+      });
+    } catch {
+      throw new Error('Gagal terhubung ke layanan Asisten AI SPM.');
+    }
+
+    const contentType = res.headers.get('content-type') || '';
+    if (!contentType.includes('text/event-stream')) {
+      const text = await res.text();
+      try {
+        const parsed = JSON.parse(text) as { error?: string; reply?: string; sources?: string[] };
+        if (!res.ok) throw new Error(parsed.error || 'Gagal menghubungi Asisten AI SPM.');
+        if (parsed.reply) {
+          return { reply: parsed.reply, sources: parsed.sources || [] };
+        }
+      } catch (err) {
+        if (err instanceof Error && err.message) throw err;
+      }
+      throw new Error('Respons stream Asisten AI tidak valid.');
+    }
+
+    if (!res.body) {
+      throw new Error('Browser tidak mendukung pembacaan stream respons AI.');
+    }
+
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder('utf-8');
+    let buffer = '';
+    let finalResult: {
+      reply: string;
+      sources: string[];
+      suggestedActions?: Array<{ label: string; tab: string }>;
+      followUpSuggestions?: string[];
+      checkedSteps?: string[];
+    } | null = null;
+
+    const processBlock = (block: string) => {
+      const lines = block.split('\n');
+      let eventName = 'message';
+      const dataLines: string[] = [];
+      for (const line of lines) {
+        if (line.startsWith('event:')) {
+          eventName = line.slice(6).trim();
+        } else if (line.startsWith('data:')) {
+          dataLines.push(line.slice(5).trim());
+        }
+      }
+      if (dataLines.length === 0) return;
+      const rawData = dataLines.join('\n');
+      let parsed: Record<string, unknown>;
+      try {
+        parsed = JSON.parse(rawData) as Record<string, unknown>;
+      } catch {
+        return;
+      }
+      if (eventName === 'status' && typeof parsed.step === 'string') {
+        onStatus?.(parsed.step);
+      } else if (eventName === 'error') {
+        throw new Error(
+          typeof parsed.error === 'string' ? parsed.error : 'Asisten AI sedang mengalami kendala.'
+        );
+      } else if (eventName === 'done') {
+        finalResult = parsed as unknown as {
+          reply: string;
+          sources: string[];
+          suggestedActions?: Array<{ label: string; tab: string }>;
+          followUpSuggestions?: string[];
+          checkedSteps?: string[];
+        };
+      }
+    };
+
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const blocks = buffer.split('\n\n');
+      buffer = blocks.pop() || '';
+      for (const block of blocks) {
+        if (block.trim()) processBlock(block);
+      }
+    }
+    if (buffer.trim()) {
+      processBlock(buffer);
+    }
+
+    if (!finalResult) {
+      throw new Error('Koneksi dengan Asisten AI terputus sebelum jawaban selesai.');
+    }
+    return finalResult;
+  },
 
   verifyKtaQr: (qrPayload: string) =>
     request<{

@@ -1793,6 +1793,8 @@ export const PortalSidebarApp: React.FC<PortalSidebarAppProps> = ({
       <PortalChatbotWidget
         memberName={user.name}
         departmentName={userDept?.name || 'Anggota SPM'}
+        currentTab={activeTab}
+        onNavigateTab={(tab) => setActiveTab(tab as PortalTab)}
       />
     </div>
   );
