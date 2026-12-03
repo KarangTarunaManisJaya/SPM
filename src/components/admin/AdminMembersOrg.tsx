@@ -437,6 +437,8 @@ export const AdminMembersOrg: React.FC<AdminMembersOrgProps> = ({
 
   const [busy, setBusy] = useState(false);
   const [updatingStatusUserId, setUpdatingStatusUserId] = useState<string | null>(null);
+  const [reviewingUserId, setReviewingUserId] = useState<string | null>(null);
+  const [confirmRejectUserId, setConfirmRejectUserId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState('');
   const [noticeMsg, setNoticeMsg] = useState('');
 
@@ -715,6 +717,11 @@ export const AdminMembersOrg: React.FC<AdminMembersOrgProps> = ({
     };
   }, [visibleMemberUsers]);
 
+  const pendingApplicantUsers = useMemo(
+    () => visibleMemberUsers.filter((u) => u.status === 'pending'),
+    [visibleMemberUsers]
+  );
+
   const memberAutomationStats = useMemo(() => {
     const monthPrefix = getTodayIsoDate().slice(0, 7);
     const currentDuesByUser = new Map<string, DuesRecord>();
@@ -971,6 +978,11 @@ export const AdminMembersOrg: React.FC<AdminMembersOrgProps> = ({
   const handleSaveDetailUser = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!detailUser) return;
+    const cleanEditUsername = editUsername.trim().toLowerCase().replace(/[^a-z0-9._-]/g, '');
+    if (cleanEditUsername.length < 3) {
+      setErrorMsg('Username login wajib diisi minimal 3 karakter agar anggota dapat masuk program.');
+      return;
+    }
     if (editNewPassword.trim() && editNewPassword.trim().length < 6) {
       setErrorMsg('Kata sandi baru minimal harus 6 karakter.');
       return;
@@ -1062,6 +1074,31 @@ export const AdminMembersOrg: React.FC<AdminMembersOrgProps> = ({
   const handleToggleUserStatus = async (user: PublicUser) => {
     const nextStatus: PublicUser['status'] = user.status === 'aktif' ? 'nonaktif' : 'aktif';
     await handleQuickStatusChange(user, nextStatus);
+  };
+
+  const handleReviewRegistration = async (
+    user: PublicUser,
+    decision: 'approve' | 'reject'
+  ) => {
+    setReviewingUserId(user.id);
+    setErrorMsg('');
+    setNoticeMsg('');
+    try {
+      await api.adminReviewRegistration(user.id, decision);
+      setConfirmRejectUserId(null);
+      setNoticeMsg(
+        decision === 'approve'
+          ? `Permintaan registrasi ${user.name} (@${user.username || '-'}) diterima. Akun kini aktif dan dapat digunakan untuk login.`
+          : `Permintaan registrasi ${user.name} (@${user.username || '-'}) telah ditolak dan dihapus dari daftar pendaftar.`
+      );
+      await onRefresh();
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Gagal memproses persetujuan registrasi anggota.'
+      );
+    } finally {
+      setReviewingUserId(null);
+    }
   };
 
   const handleChangeRole = async (user: PublicUser, role: UserRole) => {
@@ -2144,6 +2181,103 @@ export const AdminMembersOrg: React.FC<AdminMembersOrgProps> = ({
               </button>
             </div>
           </div>
+
+          {pendingApplicantUsers.length > 0 && (
+            <div className="rounded-xl border border-amber-300 bg-amber-50/50 p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-200 pb-3">
+                <div className="flex items-start gap-2.5">
+                  <Clock className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+                  <div>
+                    <h3 className="text-sm font-bold text-slate-900">
+                      Permintaan Registrasi Anggota Baru ({pendingApplicantUsers.length})
+                    </h3>
+                    <p className="text-xs text-slate-600">
+                      Pendaftar berikut belum dapat login ke program sebelum disetujui oleh Pengurus SPM. Pilih{' '}
+                      <strong>Terima Anggota</strong> atau <strong>Tolak</strong>.
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              <div className="divide-y divide-amber-200/70 rounded-lg border border-amber-200 bg-white">
+                {pendingApplicantUsers.map((applicant) => {
+                  const dept = departmentMap.get(applicant.departmentId);
+                  const isReviewing = reviewingUserId === applicant.id;
+                  const isConfirmingReject = confirmRejectUserId === applicant.id;
+                  return (
+                    <div
+                      key={applicant.id}
+                      className="flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
+                    >
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="text-sm font-bold text-slate-900">{applicant.name}</p>
+                          <span className="rounded-md border border-slate-200 bg-slate-50 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-slate-700">
+                            @{applicant.username || '-'}
+                          </span>
+                          <span className="rounded-md border border-blue-200 bg-blue-50 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-blue-900">
+                            {applicant.memberId}
+                          </span>
+                        </div>
+                        <p className="text-xs text-slate-600">
+                          NIK: <span className="font-mono">{applicant.nik}</span> · {dept?.name || '-'} ·{' '}
+                          {applicant.positionTitle || '-'} ({applicant.shift})
+                        </p>
+                        <p className="text-[11px] text-slate-500">
+                          {applicant.email}
+                          {applicant.phone && applicant.phone !== '-' ? ` · WA ${applicant.phone}` : ''} · Diajukan{' '}
+                          <span className="font-mono">{applicant.joinDate || '-'}</span>
+                        </p>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          disabled={busy || isReviewing}
+                          onClick={() => handleReviewRegistration(applicant, 'approve')}
+                          className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-60"
+                        >
+                          <UserCheck className="h-3.5 w-3.5" />
+                          {isReviewing ? 'Memproses...' : 'Terima Anggota'}
+                        </button>
+
+                        {isConfirmingReject ? (
+                          <div className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-red-50 px-2 py-1">
+                            <button
+                              type="button"
+                              disabled={busy || isReviewing}
+                              onClick={() => handleReviewRegistration(applicant, 'reject')}
+                              className="rounded-md bg-red-700 px-2.5 py-1 text-xs font-semibold text-white hover:bg-red-800 disabled:opacity-60"
+                            >
+                              Konfirmasi Tolak
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isReviewing}
+                              onClick={() => setConfirmRejectUserId(null)}
+                              className="rounded-md px-2 py-1 text-xs font-medium text-slate-600 hover:bg-white"
+                            >
+                              Batal
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={busy || isReviewing}
+                            onClick={() => setConfirmRejectUserId(applicant.id)}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-white px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-60"
+                          >
+                            <UserX className="h-3.5 w-3.5" />
+                            Tolak
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </>
       )}
 
@@ -2603,7 +2737,7 @@ export const AdminMembersOrg: React.FC<AdminMembersOrgProps> = ({
               <div>
                 <div className="mb-1 flex items-center justify-between gap-2">
                   <label className="block text-xs font-medium text-slate-700">
-                    Username Login (Otomatis)
+                    Username Login (Wajib · Untuk Masuk Program)
                   </label>
                   {uName.trim() && (
                     <button
@@ -3832,14 +3966,15 @@ export const AdminMembersOrg: React.FC<AdminMembersOrgProps> = ({
                 </div>
                 <div>
                   <label className="mb-1 block text-xs font-medium text-slate-700">
-                    Username Login (Opsional)
+                    Username Login (Wajib)
                   </label>
                   <input
                     type="text"
+                    required
                     value={editUsername}
                     onChange={(e) => setEditUsername(e.target.value)}
-                    placeholder="Kosongkan jika login pakai email/KTA"
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                    placeholder="username.anggota (min. 3 karakter)"
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm"
                   />
                 </div>
                 <div>

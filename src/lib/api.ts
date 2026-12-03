@@ -12,6 +12,8 @@ import {
   EventExecutionMode,
   FinanceEntry,
   ForumThread,
+  HeroMotionStyle,
+  HeroSlide,
   LoginLog,
   MediaAsset,
   NewsArticle,
@@ -226,10 +228,10 @@ export const api = {
     );
   },
 
-  login: (identifier: string, password: string) =>
+  login: (username: string, password: string) =>
     request<{ token: string; user: PublicUser }>('/api/auth/login', {
       method: 'POST',
-      body: JSON.stringify({ identifier, password }),
+      body: JSON.stringify({ username, password }),
     }),
 
   logout: () =>
@@ -240,6 +242,7 @@ export const api = {
   register: (payload: {
     name: string;
     nik: string;
+    username?: string;
     email: string;
     password: string;
     departmentId: string;
@@ -247,7 +250,12 @@ export const api = {
     shift?: string;
     phone?: string;
   }) =>
-    request<{ token: string; user: PublicUser }>('/api/auth/register', {
+    request<{
+      pendingApproval?: boolean;
+      message?: string;
+      token?: string;
+      user: PublicUser;
+    }>('/api/auth/register', {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
@@ -523,6 +531,17 @@ export const api = {
   adminUpdateUser: (id: string, payload: Record<string, unknown>) =>
     request<{ user: PublicUser }>(`/api/admin/users/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),
 
+  adminReviewRegistration: (id: string, decision: 'approve' | 'reject', reason?: string) =>
+    request<{
+      ok: boolean;
+      decision: 'approve' | 'reject';
+      user?: PublicUser;
+      rejectedId?: string;
+    }>(`/api/admin/users/${id}/review-registration`, {
+      method: 'POST',
+      body: JSON.stringify({ decision, reason }),
+    }),
+
   adminDeleteUser: (id: string) =>
     request<{ ok: boolean; deletedId: string }>(`/api/admin/users/${id}`, { method: 'DELETE' }),
 
@@ -573,7 +592,17 @@ export const api = {
   adminDeleteDepartment: (id: string) =>
     request<{ ok: boolean }>(`/api/admin/departments/${id}`, { method: 'DELETE' }),
 
-  adminUpdateAspiration: (id: string, payload: { status: string; officialResponse: string }) =>
+  adminUpdateAspiration: (
+    id: string,
+    payload: {
+      status: string;
+      officialResponse: string;
+      category?: string;
+      priority?: string;
+      assignedOfficer?: string;
+      targetSchedule?: string;
+    }
+  ) =>
     request<{ aspiration: Aspiration }>(`/api/admin/aspirations/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),
 
   adminDeleteAspiration: (id: string) =>
@@ -822,6 +851,17 @@ export const api = {
 
   adminUpdateSettings: (payload: Partial<SystemSettings>) =>
     request<{ settings: SystemSettings }>('/api/admin/settings', { method: 'PUT', body: JSON.stringify(payload) }),
+
+  adminUpdateHeroSlides: (payload: {
+    heroSlides: HeroSlide[];
+    heroAutoPlay: boolean;
+    heroIntervalSec: number;
+    heroMotionStyle: HeroMotionStyle;
+  }) =>
+    request<{ settings: SystemSettings }>('/api/admin/hero-slides', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
 
   adminUpdateMemberGrowthTarget: (target: number) =>
     request<{ settings: SystemSettings }>('/api/admin/member-growth-target', {

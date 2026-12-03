@@ -167,6 +167,15 @@ export interface Announcement {
   active: boolean;
 }
 
+export type AspirationCategory =
+  | 'K3 & Lingkungan Kerja'
+  | 'Kesejahteraan & Fasilitas'
+  | 'Operasional & Shift'
+  | 'PKB & Kebijakan'
+  | 'Lainnya';
+
+export type AspirationPriority = 'Tinggi' | 'Normal' | 'Rendah';
+
 export interface Aspiration {
   id: string;
   userId: string;
@@ -178,6 +187,12 @@ export interface Aspiration {
   content: string;
   createdAt: string;
   status: 'Baru' | 'Ditinjau' | 'Diakomodasi';
+  category?: AspirationCategory;
+  priority?: AspirationPriority;
+  assignedOfficer?: string;
+  targetSchedule?: string;
+  respondedBy?: string;
+  respondedAt?: string;
   officialResponse?: string;
 }
 
@@ -345,6 +360,16 @@ export type PublicPageKey =
   | 'ketenagakerjaan'
   | 'kontak';
 
+export type HeroMotionStyle = 'kenburns' | 'slide' | 'zoom' | 'fade';
+
+export interface HeroSlide {
+  id: string;
+  imageUrl: string;
+  caption: string;
+  alt: string;
+  orderIndex?: number;
+}
+
 export interface SystemSettings {
   organizationName: string;
   shortName: string;
@@ -360,6 +385,10 @@ export interface SystemSettings {
   chairmanWelcomeQuote: string;
   chairmanName: string;
   guestAllowedPages: PublicPageKey[];
+  heroSlides?: HeroSlide[];
+  heroAutoPlay?: boolean;
+  heroIntervalSec?: number;
+  heroMotionStyle?: HeroMotionStyle;
 }
 
 export interface AuditLog {

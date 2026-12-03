@@ -18,6 +18,7 @@ import {
 import { AdminOverviewResponse, api } from '../../lib/api';
 import { DEFAULT_BRAND_LOGO_URL, resolveBrandLogoUrl } from '../../lib/brandLogo';
 import { DuesRecord, FinanceEntry, PublicPageKey, PublicUser } from '../../types/spm';
+import { HeroSlideshowEditor } from './HeroSlideshowEditor';
 
 const FINANCE_INCOME_CATEGORIES = [
   'Iuran Anggota Payroll',
@@ -1305,15 +1306,22 @@ export const AdminFinanceSystem: React.FC<AdminFinanceSystemProps> = ({
     return (
       <div className="max-w-4xl space-y-6">
         <div>
-          <h1 className="text-xl font-bold text-slate-900">Pengaturan Sistem Organisasi</h1>
+          <h1 className="text-xl font-bold text-slate-900">Pengaturan Sistem &amp; Tampilan Beranda</h1>
           <p className="text-sm text-slate-500">
-            Kelola logo resmi serikat, identitas & kepengurusan, nominal iuran, target pertumbuhan anggota, kontak sekretariat, serta hak akses pengunjung Tamu.
+            Kelola slideshow gambar bergerak halaman depan, logo resmi serikat, identitas &amp; kepengurusan, nominal iuran, serta hak akses pengunjung Tamu.
           </p>
         </div>
 
+        {/* Slideshow Gambar Bergerak Beranda: Dapat diatur langsung oleh Pengurus & Administrator */}
+        <HeroSlideshowEditor
+          settings={data.settings}
+          mediaAssets={data.mediaAssets}
+          onRefresh={onRefresh}
+        />
+
         {currentUser.role !== 'admin' ? (
-          <div className="rounded-xl border border-amber-200 bg-amber-50 p-6 text-sm text-amber-800">
-            Hanya akun dengan hak akses <strong>Administrator</strong> yang dapat mengubah pengaturan sistem inti.
+          <div className="rounded-xl border border-amber-200 bg-amber-50 p-5 text-xs text-amber-800">
+            Pengaturan inti sistem (nominal iuran, logo utama, kontak sekretariat, &amp; hak akses tamu) hanya dapat diubah oleh akun <strong>Administrator</strong>. Pengurus tetap dapat mengatur slideshow foto bergerak halaman Beranda di atas atau melalui menu <strong>Galeri Media</strong>.
           </div>
         ) : (
           <form onSubmit={handleSaveSettings} className="space-y-6">

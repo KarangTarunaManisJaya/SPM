@@ -1,7 +1,22 @@
-import React, { useState } from 'react';
-import { ArrowRight, Calendar, Images, MapPin, Paperclip, ShieldCheck, Star, Users } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import {
+  ArrowRight,
+  Calendar,
+  ChevronLeft,
+  ChevronRight,
+  Images,
+  MapPin,
+  Paperclip,
+  Pause,
+  Play,
+  ShieldCheck,
+  Star,
+  Users,
+} from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
 import { PublicOverviewResponse } from '../../lib/api';
 import { assetUrl } from '../../lib/assetUrl';
+import { resolveHeroSettings } from '../../lib/heroSlides';
 import { NewsArticle, PublicUser } from '../../types/spm';
 import { PublicPage } from './PublicHeader';
 
@@ -22,10 +37,112 @@ export const HomePage: React.FC<HomePageProps> = ({
   onOpenPortal,
   onSelectNews,
 }) => {
-  const [heroImgError, setHeroImgError] = useState(false);
   const [ketuaImgError, setKetuaImgError] = useState(false);
+  const [slideIdx, setSlideIdx] = useState(0);
+  const [slideDir, setSlideDir] = useState<1 | -1>(1);
+  const [isPaused, setIsPaused] = useState(false);
+  const [isHovered, setIsHovered] = useState(false);
+  const [failedSlideIds, setFailedSlideIds] = useState<Record<string, boolean>>({});
 
   const { settings, stats, announcements, news, events } = data;
+  const { slides, autoPlay, intervalSec, motionStyle } = resolveHeroSettings(settings);
+  const safeIdx = slides.length > 0 ? slideIdx % slides.length : 0;
+  const activeSlide = slides[safeIdx] || slides[0];
+
+  useEffect(() => {
+    setSlideIdx((prev) => (slides.length > 0 ? prev % slides.length : 0));
+  }, [slides.length]);
+
+  useEffect(() => {
+    if (!autoPlay || isPaused || isHovered || slides.length <= 1) return;
+    const timer = window.setInterval(() => {
+      setSlideDir(1);
+      setSlideIdx((prev) => (prev + 1) % slides.length);
+    }, intervalSec * 1000);
+    return () => window.clearInterval(timer);
+  }, [autoPlay, intervalSec, isHovered, isPaused, slides.length]);
+
+  const goToPrevSlide = () => {
+    if (slides.length <= 1) return;
+    setSlideDir(-1);
+    setSlideIdx((prev) => (prev - 1 + slides.length) % slides.length);
+  };
+
+  const goToNextSlide = () => {
+    if (slides.length <= 1) return;
+    setSlideDir(1);
+    setSlideIdx((prev) => (prev + 1) % slides.length);
+  };
+
+  const goToSlide = (targetIndex: number) => {
+    if (targetIndex === safeIdx || targetIndex < 0 || targetIndex >= slides.length) return;
+    setSlideDir(targetIndex > safeIdx ? 1 : -1);
+    setSlideIdx(targetIndex);
+  };
+
+  const getSlideAnimationProps = () => {
+    if (motionStyle === 'slide') {
+      return {
+        initial: { opacity: 0, x: slideDir * 48, scale: 1.02 },
+        animate: {
+          opacity: 1,
+          x: 0,
+          scale: 1.02,
+          transition: { duration: 0.55, ease: [0.22, 1, 0.36, 1] as const },
+        },
+        exit: {
+          opacity: 0,
+          x: -slideDir * 48,
+          transition: { duration: 0.45, ease: 'easeInOut' as const },
+        },
+      };
+    }
+    if (motionStyle === 'zoom') {
+      return {
+        initial: { opacity: 0, scale: 1.12 },
+        animate: {
+          opacity: 1,
+          scale: 1,
+          transition: {
+            opacity: { duration: 0.6 },
+            scale: { duration: Math.min(intervalSec, 5), ease: 'easeOut' as const },
+          },
+        },
+        exit: {
+          opacity: 0,
+          scale: 0.97,
+          transition: { duration: 0.5 },
+        },
+      };
+    }
+    if (motionStyle === 'fade') {
+      return {
+        initial: { opacity: 0 },
+        animate: { opacity: 1, transition: { duration: 0.75, ease: 'easeOut' as const } },
+        exit: { opacity: 0, transition: { duration: 0.65, ease: 'easeIn' as const } },
+      };
+    }
+    // 'kenburns' default: gentle zoom & horizontal drift
+    return {
+      initial: { opacity: 0, scale: 1.02, x: -6 },
+      animate: {
+        opacity: 1,
+        scale: 1.09,
+        x: 6,
+        transition: {
+          opacity: { duration: 0.7 },
+          scale: { duration: intervalSec, ease: 'linear' as const },
+          x: { duration: intervalSec, ease: 'easeInOut' as const },
+        },
+      },
+      exit: {
+        opacity: 0,
+        transition: { duration: 0.65 },
+      },
+    };
+  };
+
+  const slideAnim = getSlideAnimationProps();
 
   return (
     <div className="space-y-16 pb-16">
@@ -53,7 +170,7 @@ export const HomePage: React.FC<HomePageProps> = ({
         </div>
       )}
 
-      {/* Hero Section: Asymmetric Split with Equal-Height Image */}
+      {/* Hero Section: Asymmetric Split with Dynamic Moving Slideshow */}
       <section className="mx-auto max-w-7xl px-6 pt-8">
         <div className="grid grid-cols-1 items-stretch gap-10 lg:grid-cols-12">
           <div className="flex flex-col justify-between lg:col-span-6 py-2">
@@ -100,19 +217,100 @@ export const HomePage: React.FC<HomePageProps> = ({
           </div>
 
           <div className="lg:col-span-6">
-            <div className="h-full min-h-[300px] overflow-hidden rounded-xl border border-slate-200 bg-slate-100">
-              {!heroImgError ? (
-                <img
-                  src={assetUrl('/src/assets/images/regenerated_image_1795419075596.png')}
-                  alt="Perwakilan pekerja farmasi dan anggota SPM Farmasi dalam musyawarah kerja"
-                  referrerPolicy="no-referrer"
-                  onError={() => setHeroImgError(true)}
-                  className="h-full w-full object-cover"
-                />
+            <div
+              onMouseEnter={() => setIsHovered(true)}
+              onMouseLeave={() => setIsHovered(false)}
+              className="group relative h-full min-h-[300px] lg:min-h-[360px] overflow-hidden rounded-xl border border-slate-200 bg-slate-900"
+            >
+              {activeSlide && !failedSlideIds[activeSlide.id] ? (
+                <AnimatePresence mode="sync" initial={false}>
+                  <motion.img
+                    key={`${activeSlide.id}-${safeIdx}`}
+                    src={assetUrl(activeSlide.imageUrl)}
+                    alt={activeSlide.alt || activeSlide.caption || settings.organizationName}
+                    referrerPolicy="no-referrer"
+                    onError={() =>
+                      setFailedSlideIds((prev) => ({ ...prev, [activeSlide.id]: true }))
+                    }
+                    initial={slideAnim.initial}
+                    animate={slideAnim.animate}
+                    exit={slideAnim.exit}
+                    className="absolute inset-0 h-full w-full object-cover"
+                  />
+                </AnimatePresence>
               ) : (
                 <div className="flex h-full min-h-[300px] flex-col items-center justify-center bg-slate-100 p-8 text-center">
                   <Users className="h-10 w-10 text-slate-400" />
                   <p className="mt-3 text-sm font-semibold text-slate-700">{settings.organizationName}</p>
+                </div>
+              )}
+
+              {/* Bottom Caption & Interactive Slide Controls */}
+              {slides.length > 0 && (
+                <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 bg-gradient-to-t from-slate-950/85 via-slate-950/35 to-transparent p-4 pt-12">
+                  <div className="flex items-end justify-between gap-3">
+                    <div className="min-w-0 flex-1">
+                      {activeSlide?.caption && (
+                        <p className="text-xs sm:text-sm font-medium text-white line-clamp-2 drop-shadow-xs">
+                          {activeSlide.caption}
+                        </p>
+                      )}
+                      {slides.length > 1 && (
+                        <div className="pointer-events-auto mt-2.5 flex items-center gap-1.5">
+                          {slides.map((s, idx) => (
+                            <button
+                              key={`${s.id}-${idx}`}
+                              type="button"
+                              onClick={() => goToSlide(idx)}
+                              aria-label={`Tampilkan foto ke-${idx + 1}`}
+                              className={`h-1.5 rounded-xs transition-all ${
+                                idx === safeIdx
+                                  ? 'w-7 bg-white'
+                                  : 'w-3 bg-white/40 hover:bg-white/70'
+                              }`}
+                            />
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    {slides.length > 1 && (
+                      <div className="pointer-events-auto flex shrink-0 items-center gap-1.5">
+                        <span className="mr-1 font-mono text-[11px] font-semibold text-white/90 tabular-nums">
+                          {safeIdx + 1}/{slides.length}
+                        </span>
+                        {autoPlay && (
+                          <button
+                            type="button"
+                            onClick={() => setIsPaused((prev) => !prev)}
+                            title={isPaused ? 'Lanjutkan pergantian otomatis' : 'Jeda sementara'}
+                            aria-label={isPaused ? 'Putar slideshow' : 'Jeda slideshow'}
+                            className="flex h-8 w-8 items-center justify-center rounded-md border border-white/25 bg-slate-950/55 text-white backdrop-blur-xs transition-colors hover:bg-slate-950/80"
+                          >
+                            {isPaused ? <Play className="h-3.5 w-3.5" /> : <Pause className="h-3.5 w-3.5" />}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={goToPrevSlide}
+                          title="Foto sebelumnya"
+                          aria-label="Foto sebelumnya"
+                          className="flex h-8 w-8 items-center justify-center rounded-md border border-white/25 bg-slate-950/55 text-white backdrop-blur-xs transition-colors hover:bg-slate-950/80"
+                        >
+                          <ChevronLeft className="h-4 w-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={goToNextSlide}
+                          title="Foto berikutnya"
+                          aria-label="Foto berikutnya"
+                          className="flex h-8 w-8 items-center justify-center rounded-md border border-white/25 bg-slate-950/55 text-white backdrop-blur-xs transition-colors hover:bg-slate-950/80"
+                        >
+                          <ChevronRight className="h-4 w-4" />
+                        </button>
+                      </div>
+                    )}
+                  </div>
                 </div>
               )}
             </div>

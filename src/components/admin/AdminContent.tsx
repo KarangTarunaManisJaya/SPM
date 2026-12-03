@@ -38,6 +38,8 @@ import {
 } from 'lucide-react';
 import { AdminOverviewResponse, api } from '../../lib/api';
 import { safeHrefUrl, safeImageUrl } from '../../lib/assetUrl';
+import { resolveHeroSettings } from '../../lib/heroSlides';
+import { HeroSlideshowEditor } from './HeroSlideshowEditor';
 import {
   AnnouncementCategory,
   DocumentStatus,
@@ -214,6 +216,7 @@ export const AdminContent: React.FC<AdminContentProps> = ({ mode, data, onRefres
   const [mediaUrlKind, setMediaUrlKind] = useState<'photo' | 'document'>('photo');
   const [mediaUrlCaption, setMediaUrlCaption] = useState('');
   const [copiedMediaId, setCopiedMediaId] = useState<string | null>(null);
+  const [showHeroEditor, setShowHeroEditor] = useState(true);
 
   // Announcement (detailed management)
   const [editingAnnId, setEditingAnnId] = useState<string | null>(null);
@@ -3812,6 +3815,12 @@ export const AdminContent: React.FC<AdminContentProps> = ({ mode, data, onRefres
           refs.push(`Pengurus: ${o.name}`);
         }
       }
+      for (const slide of data.settings?.heroSlides || []) {
+        if (slide.imageUrl === url) {
+          refs.push('Beranda: Slideshow Foto Utama');
+          break;
+        }
+      }
       for (const u of data.users) {
         if (u.avatarUrl === url) {
           refs.push(`Profil Anggota: ${u.name}`);
@@ -4065,6 +4074,44 @@ export const AdminContent: React.FC<AdminContentProps> = ({ mode, data, onRefres
       onSwitchMode?.('berita');
     };
 
+    const handleAddAssetToHeroSlides = async (asset: MediaAsset) => {
+      if (asset.kind !== 'photo') return;
+      const current = resolveHeroSettings(data.settings);
+      if (current.slides.some((s) => s.imageUrl === asset.url)) {
+        setNoticeMsg(`"${asset.name}" sudah aktif di Slideshow Beranda.`);
+        setShowHeroEditor(true);
+        return;
+      }
+      if (current.slides.length >= 12) {
+        setErrorMsg('Maksimal 12 foto pada Slideshow Beranda. Hapus salah satu slide terlebih dahulu.');
+        setShowHeroEditor(true);
+        return;
+      }
+      const nextSlides = [
+        ...current.slides,
+        {
+          id: `hero-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          imageUrl: asset.url,
+          caption: asset.caption?.trim() || asset.name.replace(/\.[^/.]+$/, ''),
+          alt: asset.caption?.trim() || asset.name,
+          orderIndex: current.slides.length + 1,
+        },
+      ];
+      await runAction(
+        async () => {
+          await api.adminUpdateHeroSlides({
+            heroSlides: nextSlides,
+            heroAutoPlay: current.autoPlay,
+            heroIntervalSec: current.intervalSec,
+            heroMotionStyle: current.motionStyle,
+          });
+        },
+        `"${asset.name}" berhasil dipasang ke Slideshow Foto Beranda.`,
+        'Gagal menambahkan foto ke Slideshow Beranda.'
+      );
+      setShowHeroEditor(true);
+    };
+
     const decodeTextPreview = (url: string): string | null => {
       if (url.startsWith('data:text/plain;charset=utf-8,')) {
         try {
@@ -4083,10 +4130,22 @@ export const AdminContent: React.FC<AdminContentProps> = ({ mode, data, onRefres
           <div>
             <h1 className="text-xl font-bold text-slate-900">Galeri Media &amp; Aset Dokumen</h1>
             <p className="text-sm text-slate-500">
-              Kelola seluruh foto dokumentasi dan lampiran dokumen, pantau referensi konten aktif, serta bersihkan aset tidak terpakai.
+              Kelola foto dokumentasi, atur slideshow gambar bergerak di Beranda, pantau referensi konten aktif, serta bersihkan aset tidak terpakai.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 self-start">
+            <button
+              type="button"
+              onClick={() => setShowHeroEditor((prev) => !prev)}
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                showHeroEditor
+                  ? 'border-blue-900 bg-blue-50 text-blue-900'
+                  : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+              }`}
+            >
+              <Images className="h-3.5 w-3.5" />
+              {showHeroEditor ? 'Tutup Editor Beranda' : 'Slideshow Beranda'}
+            </button>
             <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-blue-900 px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-blue-950 whitespace-nowrap shrink-0">
               <ImagePlus className="h-3.5 w-3.5" />
               Unggah Foto
@@ -4123,6 +4182,14 @@ export const AdminContent: React.FC<AdminContentProps> = ({ mode, data, onRefres
             </button>
           </div>
         </div>
+
+        {showHeroEditor && (
+          <HeroSlideshowEditor
+            settings={data.settings}
+            mediaAssets={data.mediaAssets}
+            onRefresh={onRefresh}
+          />
+        )}
 
         {/* Summary KPI Strip */}
         <div className="grid grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-slate-200 rounded-xl border border-slate-200 bg-white lg:grid-cols-5">
@@ -4569,6 +4636,16 @@ export const AdminContent: React.FC<AdminContentProps> = ({ mode, data, onRefres
                               <Copy className="h-3.5 w-3.5" />
                             )}
                           </button>
+                          {asset.kind === 'photo' && (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => handleAddAssetToHeroSlides(asset)}
+                              className="rounded border border-blue-200 bg-blue-50/70 px-2 py-1 text-[11px] font-semibold text-blue-900 hover:bg-blue-100 whitespace-nowrap disabled:opacity-50"
+                            >
+                              Pasang di Beranda
+                            </button>
+                          )}
                           {onSwitchMode && (
                             <button
                               type="button"

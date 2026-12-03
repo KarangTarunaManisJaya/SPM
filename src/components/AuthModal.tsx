@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { X, Lock, UserPlus, ArrowRight, Eye, EyeOff } from 'lucide-react';
+import { X, Lock, UserPlus, ArrowRight, Eye, EyeOff, CheckCircle2 } from 'lucide-react';
 import { Department, PublicUser } from '../types/spm';
 import { api, setStoredToken } from '../lib/api';
 
@@ -19,9 +19,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   onSuccess,
 }) => {
   const [mode, setMode] = useState<'login' | 'register'>('login');
-  const [identifier, setIdentifier] = useState('');
+  const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
+  const [regUsername, setRegUsername] = useState('');
+  const [regUsernameTouched, setRegUsernameTouched] = useState(false);
   const [nik, setNik] = useState('');
   const [email, setEmail] = useState('');
   const [departmentId, setDepartmentId] = useState(
@@ -32,6 +34,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [phone, setPhone] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [registrationNotice, setRegistrationNotice] = useState<{
+    name: string;
+    username: string;
+    memberId: string;
+  } | null>(null);
   const [showPassword, setShowPassword] = useState(false);
 
   useEffect(() => {
@@ -44,29 +51,85 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
   if (!open) return null;
 
+  const handleNameChange = (value: string) => {
+    setName(value);
+    if (!regUsernameTouched) {
+      const slug = value
+        .toLowerCase()
+        .replace(/[^a-z0-9\s]/g, ' ')
+        .trim()
+        .split(/\s+/)
+        .filter(Boolean)
+        .slice(0, 2)
+        .join('.')
+        .slice(0, 24);
+      setRegUsername(slug);
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    setRegistrationNotice(null);
+
+    if (mode === 'login') {
+      const cleanUsername = username.trim();
+      if (!cleanUsername || !password) {
+        setError('Username dan kata sandi wajib diisi sesuai data Manajemen Anggota.');
+        return;
+      }
+      setLoading(true);
+      try {
+        const res = await api.login(cleanUsername, password);
+        setStoredToken(res.token);
+        onSuccess(res.user);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Gagal memproses autentikasi.');
+      } finally {
+        setLoading(false);
+      }
+      return;
+    }
+
+    const cleanRegUsername = regUsername.trim().toLowerCase().replace(/[^a-z0-9._-]/g, '');
+    if (cleanRegUsername.length < 3) {
+      setError('Username wajib diisi minimal 3 karakter (huruf, angka, titik, underscore, atau strip).');
+      return;
+    }
+
     setLoading(true);
     try {
-      if (mode === 'login') {
-        const res = await api.login(identifier, password);
-        setStoredToken(res.token);
-        onSuccess(res.user);
-      } else {
-        const res = await api.register({
-          name,
-          nik,
-          email,
-          password,
-          departmentId,
-          positionTitle,
-          shift,
-          phone,
+      const res = await api.register({
+        name,
+        nik,
+        username: cleanRegUsername,
+        email,
+        password,
+        departmentId,
+        positionTitle,
+        shift,
+        phone,
+      });
+      if (res.pendingApproval || !res.token) {
+        setRegistrationNotice({
+          name: res.user.name,
+          username: res.user.username || cleanRegUsername,
+          memberId: res.user.memberId,
         });
-        setStoredToken(res.token);
-        onSuccess(res.user);
+        setUsername(res.user.username || cleanRegUsername);
+        setName('');
+        setRegUsername('');
+        setRegUsernameTouched(false);
+        setNik('');
+        setEmail('');
+        setPositionTitle('');
+        setPhone('');
+        setPassword('');
+        setMode('login');
+        return;
       }
+      setStoredToken(res.token);
+      onSuccess(res.user);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal memproses autentikasi.');
     } finally {
@@ -83,7 +146,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               {mode === 'login' ? 'Masuk Portal Anggota SPM' : 'Pendaftaran Anggota Baru'}
             </h2>
             <p className="text-xs text-slate-500">
-              Gunakan Email, NIK Karyawan, atau Nomor Anggota SPM
+              Gunakan Username dan Kata Sandi aktif dari Manajemen Anggota
             </p>
           </div>
           <button
@@ -111,7 +174,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             <button
               type="button"
               disabled={!registrationOpen}
-              onClick={() => { setMode('register'); setError(''); }}
+              onClick={() => { setMode('register'); setError(''); setRegistrationNotice(null); }}
               className={`flex items-center justify-center gap-2 rounded-md py-2 text-xs font-semibold transition-colors ${
                 mode === 'register' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
               } disabled:opacity-50`}
@@ -129,18 +192,32 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             </div>
           )}
 
+          {registrationNotice && (
+            <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-3 text-xs text-emerald-900">
+              <div className="flex items-start gap-2">
+                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700" />
+                <p className="leading-relaxed">
+                  Permintaan keanggotaan <strong>{registrationNotice.name}</strong> (
+                  <span className="font-mono">@{registrationNotice.username}</span> ·{' '}
+                  <span className="font-mono">{registrationNotice.memberId}</span>) berhasil disimpan dan menunggu persetujuan Pengurus SPM.
+                </p>
+              </div>
+            </div>
+          )}
+
           {mode === 'login' ? (
             <>
               <div>
                 <label className="mb-1.5 block text-xs font-medium text-slate-700">
-                  Username / Email / NIK / Nomor KTA
+                  Username
                 </label>
                 <input
                   type="text"
                   required
-                  value={identifier}
-                  onChange={(e) => setIdentifier(e.target.value)}
-                  placeholder="contoh: anggota@spmfarmasi.or.id atau SPM-FRM-0248"
+                  autoComplete="username"
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  placeholder="Masukkan username sesuai Manajemen Anggota"
                   className="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-900 focus:outline-hidden"
                 />
               </div>
@@ -152,6 +229,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   <input
                     type={showPassword ? 'text' : 'password'}
                     required
+                    autoComplete="current-password"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="Masukkan kata sandi"
@@ -169,7 +247,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               </div>
 
               <p className="rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs leading-relaxed text-slate-600">
-                Hak akses sistem dibedakan berdasarkan peran akun (Anggota, Pengurus, Administrator). Pengunjung tanpa akun tetap berada pada Mode Tamu dengan akses terbatas.
+                Akses masuk program wajib sesuai username, kata sandi, dan status aktif pada Manajemen Anggota. Hak akses dibedakan berdasarkan peran (Anggota, Pengurus, Administrator).
               </p>
             </>
           ) : (
@@ -181,7 +259,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     type="text"
                     required
                     value={name}
-                    onChange={(e) => setName(e.target.value)}
+                    onChange={(e) => handleNameChange(e.target.value)}
                     placeholder="Nama sesuai ID"
                     className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-900 focus:outline-hidden"
                   />
@@ -197,6 +275,21 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     className="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm focus:border-blue-900 focus:outline-hidden"
                   />
                 </div>
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-700">Username Login</label>
+                <input
+                  type="text"
+                  required
+                  autoComplete="username"
+                  value={regUsername}
+                  onChange={(e) => {
+                    setRegUsername(e.target.value);
+                    setRegUsernameTouched(true);
+                  }}
+                  placeholder="contoh: budi.santoso (min. 3 karakter)"
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm focus:border-blue-900 focus:outline-hidden"
+                />
               </div>
               <div>
                 <label className="mb-1 block text-xs font-medium text-slate-700">Departemen</label>
@@ -271,6 +364,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-900 focus:outline-hidden"
                 />
               </div>
+              <p className="rounded-lg border border-amber-200 bg-amber-50/70 px-3 py-2 text-xs leading-relaxed text-amber-900">
+                Pendaftaran menyimpan permintaan menjadi anggota. Pengurus SPM yang akan menentukan diterima atau tidaknya pengajuan Anda sebelum akun dapat login.
+              </p>
             </div>
           )}
 
@@ -279,7 +375,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             disabled={loading}
             className="flex w-full items-center justify-center gap-2 rounded-lg bg-blue-900 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-blue-950 disabled:opacity-60"
           >
-            {loading ? 'Memproses...' : mode === 'login' ? 'Masuk ke Portal Anggota' : 'Daftar & Aktifkan Keanggotaan'}
+            {loading
+              ? mode === 'login'
+                ? 'Memproses...'
+                : 'Mengirim Permintaan...'
+              : mode === 'login'
+                ? 'Masuk ke Portal Anggota'
+                : 'Kirim Permintaan Daftar Anggota'}
             <ArrowRight className="h-4 w-4" />
           </button>
         </form>

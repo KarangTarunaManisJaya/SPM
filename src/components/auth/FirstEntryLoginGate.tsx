@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   ArrowRight,
+  CheckCircle2,
   Eye,
   EyeOff,
   Lock,
@@ -31,12 +32,14 @@ export const FirstEntryLoginGate: React.FC<FirstEntryLoginGateProps> = ({
   onContinueAsGuest,
 }) => {
   const [mode, setMode] = useState<'login' | 'register'>('login');
-  const [identifier, setIdentifier] = useState('');
+  const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
 
   // Registration fields
   const [name, setName] = useState('');
+  const [regUsername, setRegUsername] = useState('');
+  const [regUsernameTouched, setRegUsernameTouched] = useState(false);
   const [nik, setNik] = useState('');
   const [email, setEmail] = useState('');
   const [departmentId, setDepartmentId] = useState(
@@ -50,6 +53,12 @@ export const FirstEntryLoginGate: React.FC<FirstEntryLoginGateProps> = ({
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [registrationNotice, setRegistrationNotice] = useState<{
+    name: string;
+    username: string;
+    memberId: string;
+    message: string;
+  } | null>(null);
   const [logoError, setLogoError] = useState(false);
 
   useEffect(() => {
@@ -64,29 +73,88 @@ export const FirstEntryLoginGate: React.FC<FirstEntryLoginGateProps> = ({
     }
   }, [departments, departmentId]);
 
+  const handleNameChange = (value: string) => {
+    setName(value);
+    if (!regUsernameTouched) {
+      const slug = value
+        .toLowerCase()
+        .replace(/[^a-z0-9\s]/g, ' ')
+        .trim()
+        .split(/\s+/)
+        .filter(Boolean)
+        .slice(0, 2)
+        .join('.')
+        .slice(0, 24);
+      setRegUsername(slug);
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    setRegistrationNotice(null);
+
+    if (mode === 'login') {
+      const cleanUsername = username.trim();
+      if (!cleanUsername || !password) {
+        setError('Username dan kata sandi wajib diisi sesuai data Manajemen Anggota.');
+        return;
+      }
+      setLoading(true);
+      try {
+        const res = await api.login(cleanUsername, password);
+        setStoredToken(res.token);
+        onAuthSuccess(res.user);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Gagal memproses autentikasi.');
+      } finally {
+        setLoading(false);
+      }
+      return;
+    }
+
+    const cleanRegUsername = regUsername.trim().toLowerCase().replace(/[^a-z0-9._-]/g, '');
+    if (cleanRegUsername.length < 3) {
+      setError('Username wajib diisi minimal 3 karakter (huruf, angka, titik, underscore, atau strip).');
+      return;
+    }
+
     setLoading(true);
     try {
-      if (mode === 'login') {
-        const res = await api.login(identifier, password);
-        setStoredToken(res.token);
-        onAuthSuccess(res.user);
-      } else {
-        const res = await api.register({
-          name,
-          nik,
-          email,
-          password,
-          departmentId,
-          positionTitle,
-          shift,
-          phone,
+      const res = await api.register({
+        name,
+        nik,
+        username: cleanRegUsername,
+        email,
+        password,
+        departmentId,
+        positionTitle,
+        shift,
+        phone,
+      });
+      if (res.pendingApproval || !res.token) {
+        setRegistrationNotice({
+          name: res.user.name,
+          username: res.user.username || cleanRegUsername,
+          memberId: res.user.memberId,
+          message:
+            res.message ||
+            'Permintaan menjadi anggota berhasil disimpan dan menunggu persetujuan Pengurus SPM.',
         });
-        setStoredToken(res.token);
-        onAuthSuccess(res.user);
+        setUsername(res.user.username || cleanRegUsername);
+        setName('');
+        setRegUsername('');
+        setRegUsernameTouched(false);
+        setNik('');
+        setEmail('');
+        setPositionTitle('');
+        setPhone('');
+        setPassword('');
+        setMode('login');
+        return;
       }
+      setStoredToken(res.token);
+      onAuthSuccess(res.user);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal memproses autentikasi.');
     } finally {
@@ -230,8 +298,8 @@ export const FirstEntryLoginGate: React.FC<FirstEntryLoginGateProps> = ({
                   </h2>
                   <p className="mt-1 text-xs text-slate-500">
                     {mode === 'login'
-                      ? 'Masukkan kredensial akun Anda atau lanjutkan tanpa login sebagai Tamu.'
-                      : 'Lengkapi data kepegawaian untuk mengaktifkan keanggotaan SPM.'}
+                      ? 'Gunakan Username dan Kata Sandi aktif yang terdaftar pada Manajemen Anggota.'
+                      : 'Pengajuan disimpan sebagai permintaan menjadi anggota untuk ditinjau dan disetujui Pengurus SPM.'}
                   </p>
                 </div>
               </div>
@@ -259,6 +327,7 @@ export const FirstEntryLoginGate: React.FC<FirstEntryLoginGateProps> = ({
                   onClick={() => {
                     setMode('register');
                     setError('');
+                    setRegistrationNotice(null);
                   }}
                   className={`flex items-center justify-center gap-2 rounded-md py-2 text-xs font-semibold transition-colors whitespace-nowrap ${
                     mode === 'register'
@@ -278,6 +347,25 @@ export const FirstEntryLoginGate: React.FC<FirstEntryLoginGateProps> = ({
                   </div>
                 )}
 
+                {registrationNotice && (
+                  <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-3 text-xs text-emerald-900">
+                    <div className="flex items-start gap-2">
+                      <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700" />
+                      <div className="space-y-1">
+                        <p className="font-semibold">
+                          Permintaan Registrasi Anggota Disimpan (Menunggu Persetujuan Pengurus SPM)
+                        </p>
+                        <p className="leading-relaxed text-emerald-800">
+                          Pengajuan atas nama <strong>{registrationNotice.name}</strong> (Calon No. KTA:{' '}
+                          <span className="font-mono">{registrationNotice.memberId}</span> · Username:{' '}
+                          <span className="font-mono">@{registrationNotice.username}</span>) telah diterima.
+                          Anda dapat login setelah Pengurus SPM menyetujui permohonan keanggotaan Anda.
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
                 {mode === 'login' ? (
                   <>
                     <div>
@@ -285,16 +373,16 @@ export const FirstEntryLoginGate: React.FC<FirstEntryLoginGateProps> = ({
                         htmlFor="gate-identifier"
                         className="mb-1.5 block text-xs font-medium text-slate-700"
                       >
-                        Username / Email / NIK / Nomor KTA
+                        Username
                       </label>
                       <input
                         id="gate-identifier"
                         type="text"
                         required
                         autoComplete="username"
-                        value={identifier}
-                        onChange={(e) => setIdentifier(e.target.value)}
-                        placeholder="Masukkan username, email, NIK, atau nomor KTA"
+                        value={username}
+                        onChange={(e) => setUsername(e.target.value)}
+                        placeholder="Masukkan username sesuai Manajemen Anggota"
                         className="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-900 focus:outline-hidden"
                       />
                     </div>
@@ -327,6 +415,11 @@ export const FirstEntryLoginGate: React.FC<FirstEntryLoginGateProps> = ({
                         </button>
                       </div>
                     </div>
+
+                    <p className="rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs leading-relaxed text-slate-600">
+                      Akses program terhubung langsung dengan data{' '}
+                      <strong className="text-slate-800">Manajemen Anggota</strong>. Jika username atau kata sandi tidak sesuai maupun status akun belum aktif, sistem akan menolak akses masuk.
+                    </p>
                   </>
                 ) : (
                   <div className="max-h-[44vh] space-y-3 overflow-y-auto pr-1">
@@ -339,7 +432,7 @@ export const FirstEntryLoginGate: React.FC<FirstEntryLoginGateProps> = ({
                           type="text"
                           required
                           value={name}
-                          onChange={(e) => setName(e.target.value)}
+                          onChange={(e) => handleNameChange(e.target.value)}
                           placeholder="Nama sesuai ID"
                           className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-900 focus:outline-hidden"
                         />
@@ -357,6 +450,23 @@ export const FirstEntryLoginGate: React.FC<FirstEntryLoginGateProps> = ({
                           className="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm focus:border-blue-900 focus:outline-hidden"
                         />
                       </div>
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-medium text-slate-700">
+                        Username Login
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        autoComplete="username"
+                        value={regUsername}
+                        onChange={(e) => {
+                          setRegUsername(e.target.value);
+                          setRegUsernameTouched(true);
+                        }}
+                        placeholder="contoh: budi.santoso (min. 3 karakter)"
+                        className="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm focus:border-blue-900 focus:outline-hidden"
+                      />
                     </div>
                     <div>
                       <label className="mb-1 block text-xs font-medium text-slate-700">
@@ -456,6 +566,10 @@ export const FirstEntryLoginGate: React.FC<FirstEntryLoginGateProps> = ({
                         </button>
                       </div>
                     </div>
+                    <p className="rounded-lg border border-amber-200 bg-amber-50/70 px-3.5 py-2.5 text-xs leading-relaxed text-amber-900">
+                      Pendaftaran ini akan menyimpan{' '}
+                      <strong className="font-semibold">permintaan menjadi anggota</strong>. Pengurus SPM akan meninjau serta menentukan diterima atau tidaknya pengajuan Anda sebelum akun aktif untuk login.
+                    </p>
                   </div>
                 )}
 
@@ -465,10 +579,12 @@ export const FirstEntryLoginGate: React.FC<FirstEntryLoginGateProps> = ({
                   className="flex w-full items-center justify-center gap-2 rounded-lg bg-blue-900 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-blue-950 disabled:opacity-60 whitespace-nowrap"
                 >
                   {loading
-                    ? 'Memverifikasi...'
+                    ? mode === 'login'
+                      ? 'Memverifikasi...'
+                      : 'Mengirim Permintaan...'
                     : mode === 'login'
                       ? 'Masuk dengan Akun'
-                      : 'Daftar & Aktifkan Keanggotaan'}
+                      : 'Kirim Permintaan Daftar Anggota'}
                   <ArrowRight className="h-4 w-4" />
                 </button>
               </form>

@@ -186,6 +186,42 @@ function normalizeDatabase(db: SpmDatabase): boolean {
     dirty = true;
   }
 
+  // Ensure every member record has a unique username so login strictly matches Manajemen Anggota
+  const takenUsernames = new Set<string>();
+  for (const u of db.users) {
+    if (u.username && u.username.trim()) {
+      const normalized = u.username.trim();
+      if (!takenUsernames.has(normalized.toLowerCase())) {
+        if (normalized !== u.username) {
+          u.username = normalized;
+          dirty = true;
+        }
+        takenUsernames.add(normalized.toLowerCase());
+        continue;
+      }
+    }
+    const baseSource = (u.name || u.email?.split('@')[0] || u.memberId || 'anggota')
+      .toLowerCase()
+      .replace(/^apt\.?\s+/i, '')
+      .replace(/[^a-z0-9\s._-]/g, ' ')
+      .trim()
+      .split(/\s+/)
+      .filter(Boolean);
+    const baseSlug = (baseSource.slice(0, 2).join('.') || 'anggota')
+      .replace(/[^a-z0-9._-]/g, '')
+      .slice(0, 24) || 'anggota';
+    const safeBase = baseSlug === 'administrator' ? 'anggota.spm' : baseSlug;
+    let candidate = safeBase;
+    let suffix = 2;
+    while (candidate === 'administrator' || takenUsernames.has(candidate.toLowerCase())) {
+      candidate = `${safeBase}${suffix}`;
+      suffix += 1;
+    }
+    u.username = candidate;
+    takenUsernames.add(candidate.toLowerCase());
+    dirty = true;
+  }
+
   if (!db.settings) {
     db.settings = createSeedDatabase().settings;
     dirty = true;
