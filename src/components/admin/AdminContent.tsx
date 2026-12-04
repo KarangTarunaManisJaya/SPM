@@ -40,6 +40,7 @@ import { AdminOverviewResponse, api } from '../../lib/api';
 import { safeHrefUrl, safeImageUrl } from '../../lib/assetUrl';
 import { resolveHeroSettings } from '../../lib/heroSlides';
 import { HeroSlideshowEditor } from './HeroSlideshowEditor';
+import { AdminPkbPeriodsPanel } from './AdminPkbPeriodsPanel';
 import {
   AnnouncementCategory,
   DocumentStatus,
@@ -174,6 +175,7 @@ export const AdminContent: React.FC<AdminContentProps> = ({ mode, data, onRefres
   const [docSortBy, setDocSortBy] = useState<'newest' | 'oldest' | 'title' | 'category'>('newest');
   const [docPreviewModal, setDocPreviewModal] = useState<UnionDocument | null>(null);
   const [confirmDeleteDocId, setConfirmDeleteDocId] = useState<string | null>(null);
+  const [docSubTab, setDocSubTab] = useState<'documents' | 'pkb'>('documents');
 
   // News (detailed management)
   const [editingNewsId, setEditingNewsId] = useState<string | null>(null);
@@ -2127,15 +2129,46 @@ export const AdminContent: React.FC<AdminContentProps> = ({ mode, data, onRefres
 
     return (
       <div className="space-y-6">
-        <div>
-          <h1 className="text-xl font-bold text-slate-900">Manajemen Dokumen Resmi</h1>
-          <p className="text-sm text-slate-500">
-            Kelola AD/ART, PKB, peraturan perusahaan, notulen rapat, nomor surat, lampiran berkas, dan status publikasi dokumen serikat.
-          </p>
+        <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+          <div>
+            <h1 className="text-xl font-bold text-slate-900">Manajemen Dokumen Resmi &amp; PKB</h1>
+            <p className="text-sm text-slate-500">
+              Kelola arsip AD/ART, peraturan perusahaan, notulen, serta periode PKB 2024–2026, 2026–2028, dan seterusnya.
+            </p>
+          </div>
+          <div className="flex items-center gap-1 rounded-lg bg-slate-100 p-1 self-start">
+            <button
+              type="button"
+              onClick={() => setDocSubTab('documents')}
+              className={`rounded-md px-3.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                docSubTab === 'documents'
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Arsip Dokumen ({docsList.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setDocSubTab('pkb')}
+              className={`rounded-md px-3.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                docSubTab === 'pkb'
+                  ? 'bg-blue-900 text-white shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Periode PKB &amp; Info Ketenagakerjaan ({(data.pkbPeriods || []).length})
+            </button>
+          </div>
         </div>
-        {feedbackBanner}
 
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+        {docSubTab === 'pkb' ? (
+          <AdminPkbPeriodsPanel data={data} onRefresh={onRefresh} />
+        ) : (
+          <>
+            {feedbackBanner}
+
+            <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
           <form
             onSubmit={handleCreateOrUpdateDoc}
             className="lg:col-span-5 space-y-4 rounded-xl border border-slate-200 bg-white p-6 self-start"
@@ -2945,6 +2978,8 @@ export const AdminContent: React.FC<AdminContentProps> = ({ mode, data, onRefres
               </div>
             </div>
           </div>
+        )}
+          </>
         )}
       </div>
     );

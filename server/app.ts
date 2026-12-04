@@ -29,6 +29,11 @@ import {
   NewsArticle,
   NewsAttachment,
   NewsCategory,
+  PkbClause,
+  PkbClauseChangeType,
+  PkbClauseTopic,
+  PkbPeriod,
+  PkbPeriodStatus,
   Poll,
   PollCategory,
   PublicPageKey,
@@ -1105,8 +1110,36 @@ export function createApiApp(): Express {
               }))
             : [],
         publicDocuments:
-          isAuthenticated || allowed.has('tentang')
+          isAuthenticated || allowed.has('tentang') || allowed.has('ketenagakerjaan')
             ? db.documents.filter((d) => !d.memberOnly && d.status !== 'Draf')
+            : [],
+        pkbPeriods:
+          isAuthenticated || allowed.has('ketenagakerjaan')
+            ? [...(db.pkbPeriods || [])]
+                .sort((a, b) => b.startYear - a.startYear || a.orderIndex - b.orderIndex)
+                .map((period) => {
+                  const linkedDoc = period.linkedDocumentId
+                    ? db.documents.find((d) => d.id === period.linkedDocumentId && d.status !== 'Draf')
+                    : undefined;
+                  const requiresMember = Boolean(period.memberOnlyDocument || linkedDoc?.memberOnly);
+                  const resolvedUrl = period.attachmentUrl || linkedDoc?.attachmentUrl;
+                  const resolvedName =
+                    period.attachmentName || linkedDoc?.attachmentName || (resolvedUrl ? `${linkedDoc?.title || period.periodLabel}.pdf` : undefined);
+                  if (!isAuthenticated && requiresMember) {
+                    return {
+                      ...period,
+                      memberOnlyDocument: true,
+                      attachmentUrl: undefined,
+                      attachmentName: undefined,
+                    };
+                  }
+                  return {
+                    ...period,
+                    memberOnlyDocument: requiresMember,
+                    ...(resolvedUrl ? { attachmentUrl: resolvedUrl } : {}),
+                    ...(resolvedName ? { attachmentName: resolvedName } : {}),
+                  };
+                })
             : [],
       });
     })
@@ -1573,6 +1606,9 @@ export function createApiApp(): Express {
         forumThreads: db.forumThreads,
         events: db.events.map((e) => sanitizePublicEvent(e, user.id, isStaff)),
         documents: isStaff ? db.documents : db.documents.filter((d) => d.status !== 'Draf'),
+        pkbPeriods: [...(db.pkbPeriods || [])].sort(
+          (a, b) => b.startYear - a.startYear || a.orderIndex - b.orderIndex
+        ),
         myDues: db.dues.filter((d) => d.userId === user.id),
         notifications: db.notifications.filter((n) => n.userId === 'all' || n.userId === user.id),
       });
@@ -1592,6 +1628,7 @@ export function createApiApp(): Express {
 
       const { name, phone, shift, positionTitle, departmentId } =
         req.body as Partial<UserAccount>;
+      const prevDeptId = user.departmentId;
       if (name !== undefined) {
         const trimmedName = String(name).trim();
         if (!trimmedName) {
@@ -1619,7 +1656,6 @@ export function createApiApp(): Express {
             .json({ error: 'Departemen yang dipilih tidak ditemukan atau nonaktif.' });
           return;
         }
-        const prevDeptId = user.departmentId;
         if (prevDeptId !== departmentId) {
           if (user.status === 'aktif') {
             const oldDept = db.departments.find((d) => d.id === prevDeptId);
@@ -1627,6 +1663,16 @@ export function createApiApp(): Express {
             newDept.baseMemberCount += 1;
           }
           user.departmentId = departmentId;
+        }
+      }
+
+      for (const off of db.officers) {
+        if (off.userId === user.id) {
+          off.name = user.name;
+          off.memberId = user.memberId;
+          if (departmentId !== undefined && (!off.departmentId || off.departmentId === prevDeptId)) {
+            off.departmentId = user.departmentId;
+          }
         }
       }
 
@@ -2312,22 +2358,8 @@ export function createApiApp(): Express {
       }
       const viewerIsOwnerAdmin = isHiddenSuperAdmin(staffUser);
       const visibleUsers = db.users.filter((u) => !isHiddenSuperAdmin(u)).map(stripPassword);
-      const visibleAuditLogs = viewerIsOwnerAdmin
-        ? db.auditLogs
-        : db.auditLogs.filter(
-            (log) =>
-              log.actorName?.toLowerCase() !== 'administrator' &&
-              !String(log.target || '').includes('SPM-ADM-0000')
-          );
-      const visibleLoginLogs = viewerIsOwnerAdmin
-        ? db.loginLogs || []
-        : (db.loginLogs || []).filter(
-            (log) =>
-              log.userId !== 'usr-superadmin' &&
-              log.identifier?.toLowerCase() !== 'administrator' &&
-              log.memberId?.toUpperCase() !== 'SPM-ADM-0000' &&
-              log.name?.toLowerCase() !== 'administrator'
-          );
+      const visibleAuditLogs = viewerIsOwnerAdmin ? db.auditLogs : [];
+      const visibleLoginLogs = viewerIsOwnerAdmin ? db.loginLogs || [] : [];
 
       res.json({
         users: visibleUsers,
@@ -2339,6 +2371,9 @@ export function createApiApp(): Express {
         polls: db.polls.map((p) => sanitizePollForAdmin(p)),
         events: db.events,
         documents: db.documents,
+        pkbPeriods: [...(db.pkbPeriods || [])].sort(
+          (a, b) => b.startYear - a.startYear || a.orderIndex - b.orderIndex
+        ),
         mediaAssets: db.mediaAssets || [],
         news: db.news,
         announcements: db.announcements,
@@ -2543,6 +2578,7 @@ export function createApiApp(): Express {
       if (syncOfficerIfPengurus === true && targetRole === 'pengurus') {
         const alreadyOfficer = db.officers.some(
           (o) =>
+            o.userId === newUser.id ||
             o.email.toLowerCase() === cleanEmail.toLowerCase() ||
             o.name.toLowerCase() === cleanName.toLowerCase()
         );
@@ -2562,6 +2598,8 @@ export function createApiApp(): Express {
           );
           db.officers.push({
             id: uniqueId('off'),
+            userId: newUser.id,
+            memberId: newUser.memberId,
             name: newUser.name,
             position: matchedPos || 'Anggota Pengurus',
             division: dept.name,
@@ -2631,6 +2669,7 @@ export function createApiApp(): Express {
         role,
         newPassword,
       } = (req.body || {}) as Partial<UserAccount> & { newPassword?: string };
+      const prevEmail = target.email;
       const prevDeptId = target.departmentId;
       const prevStatus = target.status;
       const prevRole = target.role;
@@ -2756,6 +2795,22 @@ export function createApiApp(): Express {
       if (phone !== undefined) target.phone = String(phone).trim() || '-';
       if (status !== undefined) target.status = status;
       if (role !== undefined && req.authUser!.role === 'admin') target.role = role;
+
+      for (const off of db.officers) {
+        if (off.userId === target.id) {
+          off.name = target.name;
+          off.memberId = target.memberId;
+          if (!off.email || off.email.toLowerCase() === prevEmail.toLowerCase()) {
+            off.email = target.email;
+          }
+          if (!off.departmentId || off.departmentId === prevDeptId) {
+            off.departmentId = target.departmentId;
+          }
+          if (!off.photoUrl && target.avatarUrl) {
+            off.photoUrl = target.avatarUrl;
+          }
+        }
+      }
 
       // Sync department baseMemberCount when status or department changes
       const wasActive = prevStatus === 'aktif';
@@ -2959,6 +3014,7 @@ export function createApiApp(): Express {
 
       db.users.splice(targetIdx, 1);
       invalidateUserTokens(target.id);
+      db.officers = db.officers.filter((o) => o.userId !== target.id);
 
       if (target.status === 'aktif') {
         const dept = db.departments.find((d) => d.id === target.departmentId);
@@ -3056,6 +3112,7 @@ export function createApiApp(): Express {
       }
 
       db.users = remainingUsers;
+      db.officers = db.officers.filter((o) => !o.userId || !deletedSet.has(o.userId));
       for (const delId of deletedIds) {
         invalidateUserTokens(delId);
       }
@@ -3369,10 +3426,20 @@ export function createApiApp(): Express {
       await syncFromTursoIfNeeded(true);
       const db = getDb();
       const body = req.body as Record<string, unknown>;
-      const cleanName = typeof body.name === 'string' ? body.name.trim() : '';
+      const requestedUserId = typeof body.userId === 'string' ? body.userId.trim() : '';
+      const linkedMember = requestedUserId
+        ? db.users.find((u) => u.id === requestedUserId && !isHiddenSuperAdmin(u))
+        : undefined;
+      if (!linkedMember) {
+        res.status(400).json({
+          error: 'Silakan pilih anggota yang terdaftar di Manajemen Anggota terlebih dahulu.',
+        });
+        return;
+      }
+
       const cleanPosition = typeof body.position === 'string' ? body.position.trim() : '';
-      if (!cleanName || !cleanPosition) {
-        res.status(400).json({ error: 'Nama dan jabatan pengurus wajib diisi.' });
+      if (!cleanPosition) {
+        res.status(400).json({ error: 'Jabatan pengurus wajib diisi.' });
         return;
       }
       if (!VALID_OFFICER_POSITIONS.includes(cleanPosition as SpmDatabase['officers'][number]['position'])) {
@@ -3383,7 +3450,7 @@ export function createApiApp(): Express {
       const cleanEmail =
         typeof body.email === 'string' && body.email.trim()
           ? body.email.trim()
-          : 'pengurus@spmfarmasi.or.id';
+          : linkedMember.email || 'pengurus@spmfarmasi.or.id';
       if (!isValidEmail(cleanEmail)) {
         res.status(400).json({ error: 'Format email pengurus tidak valid.' });
         return;
@@ -3392,14 +3459,16 @@ export function createApiApp(): Express {
       const cleanDeptId =
         typeof body.departmentId === 'string' && body.departmentId.trim()
           ? body.departmentId.trim()
-          : undefined;
+          : linkedMember.departmentId || undefined;
       if (cleanDeptId && !db.departments.some((d) => d.id === cleanDeptId)) {
         res.status(400).json({ error: 'Departemen asal pengurus tidak ditemukan.' });
         return;
       }
 
       const cleanPhotoUrl =
-        typeof body.photoUrl === 'string' && body.photoUrl.trim() ? body.photoUrl.trim() : undefined;
+        typeof body.photoUrl === 'string' && body.photoUrl.trim()
+          ? body.photoUrl.trim()
+          : linkedMember.avatarUrl || undefined;
       if (cleanPhotoUrl && !isSafeNewsAssetUrl(cleanPhotoUrl)) {
         res.status(400).json({ error: 'URL foto pengurus tidak valid atau tidak aman.' });
         return;
@@ -3413,7 +3482,9 @@ export function createApiApp(): Express {
 
       const officer: SpmDatabase['officers'][number] = {
         id: uniqueId('off'),
-        name: cleanName,
+        userId: linkedMember.id,
+        memberId: linkedMember.memberId,
+        name: linkedMember.name,
         position: cleanPosition as SpmDatabase['officers'][number]['position'],
         division: typeof body.division === 'string' ? body.division.trim() : '',
         ...(cleanDeptId ? { departmentId: cleanDeptId } : {}),
@@ -3430,7 +3501,7 @@ export function createApiApp(): Express {
         req.authUser!.name,
         req.authUser!.role,
         'Menambah Pengurus Organisasi',
-        `${officer.name} (${officer.position} · ${officer.period})`
+        `${officer.name} (${linkedMember.memberId} · ${officer.position} · ${officer.period})`
       );
       await saveDb(db);
       res.status(201).json({ officer });
@@ -3450,10 +3521,23 @@ export function createApiApp(): Express {
       }
 
       const body = req.body as Record<string, unknown>;
-      const cleanName = typeof body.name === 'string' ? body.name.trim() : target.name;
+      const requestedUserId =
+        typeof body.userId === 'string' && body.userId.trim()
+          ? body.userId.trim()
+          : target.userId || '';
+      const linkedMember = requestedUserId
+        ? db.users.find((u) => u.id === requestedUserId && !isHiddenSuperAdmin(u))
+        : undefined;
+      if (!linkedMember) {
+        res.status(400).json({
+          error: 'Anggota yang ditautkan wajib berasal dari data Manajemen Anggota yang valid.',
+        });
+        return;
+      }
+
       const cleanPosition = typeof body.position === 'string' ? body.position.trim() : target.position;
-      if (!cleanName || !cleanPosition) {
-        res.status(400).json({ error: 'Nama dan jabatan pengurus wajib diisi.' });
+      if (!cleanPosition) {
+        res.status(400).json({ error: 'Jabatan pengurus wajib diisi.' });
         return;
       }
       if (!VALID_OFFICER_POSITIONS.includes(cleanPosition as SpmDatabase['officers'][number]['position'])) {
@@ -3462,12 +3546,14 @@ export function createApiApp(): Express {
       }
 
       if (body.email !== undefined) {
-        const cleanEmail = String(body.email).trim();
+        const cleanEmail = String(body.email).trim() || linkedMember.email;
         if (!cleanEmail || !isValidEmail(cleanEmail)) {
           res.status(400).json({ error: 'Format email pengurus tidak valid.' });
           return;
         }
         target.email = cleanEmail;
+      } else if (!target.email) {
+        target.email = linkedMember.email;
       }
 
       if (body.departmentId !== undefined) {
@@ -3477,6 +3563,8 @@ export function createApiApp(): Express {
           return;
         }
         target.departmentId = cleanDeptId || undefined;
+      } else if (!target.departmentId && linkedMember.departmentId) {
+        target.departmentId = linkedMember.departmentId;
       }
 
       if (body.photoUrl !== undefined) {
@@ -3497,7 +3585,9 @@ export function createApiApp(): Express {
         target.orderIndex = Math.round(parsedOrder);
       }
 
-      target.name = cleanName;
+      target.userId = linkedMember.id;
+      target.memberId = linkedMember.memberId;
+      target.name = linkedMember.name;
       target.position = cleanPosition as SpmDatabase['officers'][number]['position'];
       if (body.division !== undefined) {
         target.division = typeof body.division === 'string' ? body.division.trim() : '';
@@ -3518,7 +3608,7 @@ export function createApiApp(): Express {
         req.authUser!.name,
         req.authUser!.role,
         'Memperbarui Pengurus Organisasi',
-        `${target.name} (${target.position} · ${target.period})`
+        `${target.name} (${linkedMember.memberId} · ${target.position} · ${target.period})`
       );
       await saveDb(db);
       res.json({ officer: target });
@@ -5238,6 +5328,370 @@ export function createApiApp(): Express {
       }
       const [rem] = db.documents.splice(idx, 1);
       appendAuditLog(db, req.authUser!.name, req.authUser!.role, 'Menghapus Dokumen', rem.title);
+      await saveDb(db);
+      res.json({ ok: true });
+    })
+  );
+
+  // 5a-bis. Periode PKB & Informasi Ketenagakerjaan (2024-2026, 2026-2028, dan seterusnya)
+  const VALID_PKB_STATUSES: PkbPeriodStatus[] = ['Berlaku', 'Draf Perundingan', 'Arsip'];
+  const VALID_PKB_TOPICS: PkbClauseTopic[] = [
+    'Upah & Lembur',
+    'K3 & CPOB',
+    'Cuti & Hak Normatif',
+    'Bipartit & Advokasi',
+    'Kesejahteraan & Shift',
+  ];
+  const VALID_PKB_CHANGE_TYPES: PkbClauseChangeType[] = ['Tetap', 'Diperbarui', 'Baru'];
+
+  function normalizePkbClausesInput(rawClauses: unknown): PkbClause[] | { error: string } {
+    if (!Array.isArray(rawClauses)) {
+      return { error: 'Daftar pasal/panduan ketenagakerjaan wajib berupa array.' };
+    }
+    const normalized: PkbClause[] = [];
+    for (let i = 0; i < rawClauses.length && normalized.length < 40; i++) {
+      const item = rawClauses[i];
+      if (!item || typeof item !== 'object') continue;
+      const obj = item as Record<string, unknown>;
+      const code = typeof obj.code === 'string' ? obj.code.trim() : '';
+      const title = typeof obj.title === 'string' ? obj.title.trim() : '';
+      const summary = typeof obj.summary === 'string' ? obj.summary.trim() : '';
+      if (!code || !title || !summary) {
+        return { error: `Pasal ke-${i + 1}: kode pasal, judul, dan ringkasan wajib diisi.` };
+      }
+      const topicRaw = typeof obj.topic === 'string' ? obj.topic.trim() : 'Upah & Lembur';
+      const topic = VALID_PKB_TOPICS.includes(topicRaw as PkbClauseTopic)
+        ? (topicRaw as PkbClauseTopic)
+        : 'Upah & Lembur';
+      const changeRaw = typeof obj.changeType === 'string' ? obj.changeType.trim() : 'Tetap';
+      const changeType = VALID_PKB_CHANGE_TYPES.includes(changeRaw as PkbClauseChangeType)
+        ? (changeRaw as PkbClauseChangeType)
+        : 'Tetap';
+      const points = Array.isArray(obj.points)
+        ? obj.points
+            .filter((p): p is string => typeof p === 'string')
+            .map((p) => p.trim())
+            .filter(Boolean)
+            .slice(0, 12)
+        : [];
+      const changeNote =
+        typeof obj.changeNote === 'string' && obj.changeNote.trim()
+          ? obj.changeNote.trim()
+          : undefined;
+      normalized.push({
+        id:
+          typeof obj.id === 'string' && obj.id.trim()
+            ? obj.id.trim()
+            : uniqueId('cl'),
+        code,
+        topic,
+        title,
+        summary,
+        points,
+        changeType,
+        ...(changeNote ? { changeNote } : {}),
+      });
+    }
+    return normalized;
+  }
+
+  app.post(
+    '/api/admin/pkb-periods',
+    requireStaff,
+    asyncHandler(async (req: AuthedRequest, res) => {
+      await syncFromTursoIfNeeded(true);
+      const db = getDb();
+      if (!Array.isArray(db.pkbPeriods)) db.pkbPeriods = [];
+
+      const b = req.body as Record<string, unknown>;
+      const periodLabel = typeof b.periodLabel === 'string' ? b.periodLabel.trim() : '';
+      const title = typeof b.title === 'string' ? b.title.trim() : '';
+      const summary = typeof b.summary === 'string' ? b.summary.trim() : '';
+      if (!periodLabel || !title || !summary) {
+        res.status(400).json({ error: 'Label periode, judul PKB, dan ringkasan wajib diisi.' });
+        return;
+      }
+
+      const startYear = Number(b.startYear);
+      const endYear = Number(b.endYear);
+      if (
+        !Number.isInteger(startYear) ||
+        !Number.isInteger(endYear) ||
+        startYear < 2000 ||
+        startYear > 2100 ||
+        endYear < startYear ||
+        endYear > 2110
+      ) {
+        res.status(400).json({ error: 'Tahun mulai dan tahun berakhir periode PKB tidak valid.' });
+        return;
+      }
+
+      const statusRaw = typeof b.status === 'string' && b.status.trim() ? b.status.trim() : 'Draf Perundingan';
+      if (!VALID_PKB_STATUSES.includes(statusRaw as PkbPeriodStatus)) {
+        res.status(400).json({ error: 'Status periode PKB tidak valid.' });
+        return;
+      }
+
+      const cleanEffectiveDate =
+        typeof b.effectiveDate === 'string' && b.effectiveDate.trim()
+          ? b.effectiveDate.trim()
+          : undefined;
+      if (cleanEffectiveDate && !/^\d{4}-\d{2}-\d{2}$/.test(cleanEffectiveDate)) {
+        res.status(400).json({ error: 'Format tanggal berlaku PKB harus YYYY-MM-DD.' });
+        return;
+      }
+
+      const cleanAttachmentUrl =
+        typeof b.attachmentUrl === 'string' && b.attachmentUrl.trim()
+          ? b.attachmentUrl.trim()
+          : undefined;
+      if (cleanAttachmentUrl && !isSafeNewsAssetUrl(cleanAttachmentUrl)) {
+        res.status(400).json({ error: 'Tautan atau berkas lampiran PKB tidak valid atau tidak aman.' });
+        return;
+      }
+
+      let clauses: PkbClause[] = [];
+      if (Array.isArray(b.clauses)) {
+        const parsedClauses = normalizePkbClausesInput(b.clauses);
+        if (!Array.isArray(parsedClauses)) {
+          res.status(400).json({ error: parsedClauses.error });
+          return;
+        }
+        clauses = parsedClauses;
+      } else if (typeof b.copyFromPeriodId === 'string' && b.copyFromPeriodId.trim()) {
+        const source = db.pkbPeriods.find((p) => p.id === b.copyFromPeriodId);
+        if (source) {
+          clauses = source.clauses.map((c) => ({
+            ...c,
+            id: uniqueId('cl'),
+            changeType: 'Tetap',
+            changeNote: undefined,
+          }));
+        }
+      }
+
+      const highlightChanges = Array.isArray(b.highlightChanges)
+        ? b.highlightChanges
+            .filter((h): h is string => typeof h === 'string')
+            .map((h) => h.trim())
+            .filter(Boolean)
+            .slice(0, 12)
+        : [];
+
+      const cleanLinkedDocId =
+        typeof b.linkedDocumentId === 'string' &&
+        b.linkedDocumentId.trim() &&
+        db.documents.some((d) => d.id === b.linkedDocumentId)
+          ? b.linkedDocumentId.trim()
+          : undefined;
+
+      const cleanRegNo =
+        typeof b.registrationNumber === 'string' && b.registrationNumber.trim()
+          ? b.registrationNumber.trim()
+          : undefined;
+      const cleanAttachmentName =
+        typeof b.attachmentName === 'string' && b.attachmentName.trim()
+          ? b.attachmentName.trim()
+          : undefined;
+
+      const newPeriod: PkbPeriod = {
+        id: uniqueId('pkb'),
+        periodLabel,
+        title,
+        startYear,
+        endYear,
+        status: statusRaw as PkbPeriodStatus,
+        ...(cleanRegNo ? { registrationNumber: cleanRegNo } : {}),
+        ...(cleanEffectiveDate ? { effectiveDate: cleanEffectiveDate } : {}),
+        summary,
+        highlightChanges,
+        ...(cleanLinkedDocId ? { linkedDocumentId: cleanLinkedDocId } : {}),
+        ...(cleanAttachmentUrl ? { attachmentUrl: cleanAttachmentUrl } : {}),
+        ...(cleanAttachmentName ? { attachmentName: cleanAttachmentName } : {}),
+        memberOnlyDocument: typeof b.memberOnlyDocument === 'boolean' ? b.memberOnlyDocument : false,
+        clauses,
+        orderIndex:
+          typeof b.orderIndex === 'number' && Number.isFinite(b.orderIndex)
+            ? Math.round(b.orderIndex)
+            : 1,
+        updatedAt: todayIso(),
+      };
+
+      db.pkbPeriods.unshift(newPeriod);
+      db.pkbPeriods.sort((a, bItem) => bItem.startYear - a.startYear || a.orderIndex - bItem.orderIndex);
+      appendAuditLog(
+        db,
+        req.authUser!.name,
+        req.authUser!.role,
+        'Menambahkan Periode PKB',
+        `${newPeriod.periodLabel} (${newPeriod.status})`
+      );
+      await saveDb(db);
+      res.status(201).json({ pkbPeriod: newPeriod });
+    })
+  );
+
+  app.put(
+    '/api/admin/pkb-periods/:id',
+    requireStaff,
+    asyncHandler(async (req: AuthedRequest, res) => {
+      await syncFromTursoIfNeeded(true);
+      const db = getDb();
+      if (!Array.isArray(db.pkbPeriods)) db.pkbPeriods = [];
+      const target = db.pkbPeriods.find((p) => p.id === req.params.id);
+      if (!target) {
+        res.status(404).json({ error: 'Periode PKB tidak ditemukan.' });
+        return;
+      }
+
+      const b = req.body as Record<string, unknown>;
+      const periodLabel = typeof b.periodLabel === 'string' ? b.periodLabel.trim() : target.periodLabel;
+      const title = typeof b.title === 'string' ? b.title.trim() : target.title;
+      const summary = typeof b.summary === 'string' ? b.summary.trim() : target.summary;
+      if (!periodLabel || !title || !summary) {
+        res.status(400).json({ error: 'Label periode, judul PKB, dan ringkasan wajib diisi.' });
+        return;
+      }
+
+      if (b.startYear !== undefined || b.endYear !== undefined) {
+        const startYear = b.startYear !== undefined ? Number(b.startYear) : target.startYear;
+        const endYear = b.endYear !== undefined ? Number(b.endYear) : target.endYear;
+        if (
+          !Number.isInteger(startYear) ||
+          !Number.isInteger(endYear) ||
+          startYear < 2000 ||
+          startYear > 2100 ||
+          endYear < startYear ||
+          endYear > 2110
+        ) {
+          res.status(400).json({ error: 'Tahun mulai dan tahun berakhir periode PKB tidak valid.' });
+          return;
+        }
+        target.startYear = startYear;
+        target.endYear = endYear;
+      }
+
+      if (b.status !== undefined) {
+        const statusRaw = typeof b.status === 'string' ? b.status.trim() : '';
+        if (!VALID_PKB_STATUSES.includes(statusRaw as PkbPeriodStatus)) {
+          res.status(400).json({ error: 'Status periode PKB tidak valid.' });
+          return;
+        }
+        target.status = statusRaw as PkbPeriodStatus;
+      }
+
+      if (b.effectiveDate !== undefined) {
+        const cleanEffectiveDate =
+          typeof b.effectiveDate === 'string' ? b.effectiveDate.trim() : '';
+        if (cleanEffectiveDate && !/^\d{4}-\d{2}-\d{2}$/.test(cleanEffectiveDate)) {
+          res.status(400).json({ error: 'Format tanggal berlaku PKB harus YYYY-MM-DD.' });
+          return;
+        }
+        target.effectiveDate = cleanEffectiveDate || undefined;
+      }
+
+      if (b.attachmentUrl !== undefined) {
+        const cleanAttachmentUrl =
+          typeof b.attachmentUrl === 'string' ? b.attachmentUrl.trim() : '';
+        if (cleanAttachmentUrl && !isSafeNewsAssetUrl(cleanAttachmentUrl)) {
+          res.status(400).json({ error: 'Tautan atau berkas lampiran PKB tidak valid atau tidak aman.' });
+          return;
+        }
+        target.attachmentUrl = cleanAttachmentUrl || undefined;
+      }
+
+      if (b.clauses !== undefined) {
+        const parsedClauses = normalizePkbClausesInput(b.clauses);
+        if (!Array.isArray(parsedClauses)) {
+          res.status(400).json({ error: parsedClauses.error });
+          return;
+        }
+        target.clauses = parsedClauses;
+      }
+
+      if (b.highlightChanges !== undefined) {
+        target.highlightChanges = Array.isArray(b.highlightChanges)
+          ? b.highlightChanges
+              .filter((h): h is string => typeof h === 'string')
+              .map((h) => h.trim())
+              .filter(Boolean)
+              .slice(0, 12)
+          : [];
+      }
+
+      if (b.linkedDocumentId !== undefined) {
+        const cleanLinkedDocId =
+          typeof b.linkedDocumentId === 'string' ? b.linkedDocumentId.trim() : '';
+        target.linkedDocumentId =
+          cleanLinkedDocId && db.documents.some((d) => d.id === cleanLinkedDocId)
+            ? cleanLinkedDocId
+            : undefined;
+      }
+
+      if (b.registrationNumber !== undefined) {
+        target.registrationNumber =
+          typeof b.registrationNumber === 'string' && b.registrationNumber.trim()
+            ? b.registrationNumber.trim()
+            : undefined;
+      }
+
+      if (b.attachmentName !== undefined) {
+        target.attachmentName =
+          typeof b.attachmentName === 'string' && b.attachmentName.trim()
+            ? b.attachmentName.trim()
+            : undefined;
+      }
+
+      if (typeof b.memberOnlyDocument === 'boolean') {
+        target.memberOnlyDocument = b.memberOnlyDocument;
+      }
+
+      if (typeof b.orderIndex === 'number' && Number.isFinite(b.orderIndex)) {
+        target.orderIndex = Math.round(b.orderIndex);
+      }
+
+      target.periodLabel = periodLabel;
+      target.title = title;
+      target.summary = summary;
+      target.updatedAt = todayIso();
+
+      db.pkbPeriods.sort((a, bItem) => bItem.startYear - a.startYear || a.orderIndex - bItem.orderIndex);
+      appendAuditLog(
+        db,
+        req.authUser!.name,
+        req.authUser!.role,
+        'Memperbarui Periode PKB',
+        `${target.periodLabel} (${target.status})`
+      );
+      await saveDb(db);
+      res.json({ pkbPeriod: target });
+    })
+  );
+
+  app.delete(
+    '/api/admin/pkb-periods/:id',
+    requireStaff,
+    asyncHandler(async (req: AuthedRequest, res) => {
+      await syncFromTursoIfNeeded(true);
+      const db = getDb();
+      if (!Array.isArray(db.pkbPeriods)) db.pkbPeriods = [];
+      if (db.pkbPeriods.length <= 1) {
+        res.status(400).json({ error: 'Minimal 1 periode PKB harus tetap tersedia sebagai rujukan utama.' });
+        return;
+      }
+      const idx = db.pkbPeriods.findIndex((p) => p.id === req.params.id);
+      if (idx === -1) {
+        res.status(404).json({ error: 'Periode PKB tidak ditemukan.' });
+        return;
+      }
+      const [removed] = db.pkbPeriods.splice(idx, 1);
+      appendAuditLog(
+        db,
+        req.authUser!.name,
+        req.authUser!.role,
+        'Menghapus Periode PKB',
+        removed.periodLabel
+      );
       await saveDb(db);
       res.json({ ok: true });
     })

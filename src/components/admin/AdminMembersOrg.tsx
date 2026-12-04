@@ -422,6 +422,7 @@ export const AdminMembersOrg: React.FC<AdminMembersOrgProps> = ({
   const defaultOfficerPeriod = data.settings?.activePeriod || '2026-2029';
   const [editingOfficerId, setEditingOfficerId] = useState<string | null>(null);
   const [oSelectedMemberId, setOSelectedMemberId] = useState('');
+  const [oMemberSearch, setOMemberSearch] = useState('');
   const [oName, setOName] = useState('');
   const [oPos, setOPos] = useState<OrgOfficer['position']>('Kepala Bidang');
   const [oDiv, setODiv] = useState('');
@@ -455,6 +456,7 @@ export const AdminMembersOrg: React.FC<AdminMembersOrgProps> = ({
     setBulkDeleteConfirmOpen(false);
     setEditingOfficerId(null);
     setOSelectedMemberId('');
+    setOMemberSearch('');
     setOPhotoPreviewError(false);
   }, [mode]);
 
@@ -566,6 +568,54 @@ export const AdminMembersOrg: React.FC<AdminMembersOrgProps> = ({
     () => (data.mediaAssets ?? []).filter((m) => m.kind === 'photo'),
     [data.mediaAssets]
   );
+
+  const memberByIdMap = useMemo(
+    () => new Map(visibleMemberUsers.map((u) => [u.id, u])),
+    [visibleMemberUsers]
+  );
+
+  const resolveOfficerMember = (off: OrgOfficer): PublicUser | undefined => {
+    if (off.userId && memberByIdMap.has(off.userId)) {
+      return memberByIdMap.get(off.userId);
+    }
+    if (off.memberId) {
+      const byKta = visibleMemberUsers.find(
+        (u) => u.memberId.toLowerCase() === off.memberId!.toLowerCase()
+      );
+      if (byKta) return byKta;
+    }
+    const cleanName = (off.name || '').trim().toLowerCase();
+    if (cleanName) {
+      const byName = visibleMemberUsers.find((u) => u.name.trim().toLowerCase() === cleanName);
+      if (byName) return byName;
+    }
+    const cleanEmail = (off.email || '').trim().toLowerCase();
+    if (cleanEmail) {
+      return visibleMemberUsers.find((u) => u.email.trim().toLowerCase() === cleanEmail);
+    }
+    return undefined;
+  };
+
+  const selectedOfficerMember = oSelectedMemberId
+    ? memberByIdMap.get(oSelectedMemberId)
+    : undefined;
+
+  const filteredOfficerMemberOptions = useMemo(() => {
+    const q = oMemberSearch.trim().toLowerCase();
+    const sorted = [...visibleMemberUsers].sort((a, b) => a.name.localeCompare(b.name, 'id'));
+    if (!q) return sorted;
+    return sorted.filter((u) => {
+      if (u.id === oSelectedMemberId) return true;
+      const dept = departmentMap.get(u.departmentId);
+      return (
+        u.name.toLowerCase().includes(q) ||
+        u.memberId.toLowerCase().includes(q) ||
+        u.nik.toLowerCase().includes(q) ||
+        u.email.toLowerCase().includes(q) ||
+        (dept?.name || '').toLowerCase().includes(q)
+      );
+    });
+  }, [departmentMap, oMemberSearch, oSelectedMemberId, visibleMemberUsers]);
 
   const sortedOfficers = useMemo(() => {
     return [...officersList].sort((a, b) => {
@@ -1308,6 +1358,7 @@ export const AdminMembersOrg: React.FC<AdminMembersOrgProps> = ({
   const resetOfficerForm = () => {
     setEditingOfficerId(null);
     setOSelectedMemberId('');
+    setOMemberSearch('');
     setOName('');
     setOPos('Kepala Bidang');
     setODiv('');
@@ -1324,8 +1375,11 @@ export const AdminMembersOrg: React.FC<AdminMembersOrgProps> = ({
 
   const handleSelectMemberForOfficer = (memberId: string) => {
     setOSelectedMemberId(memberId);
-    if (!memberId) return;
-    const member = visibleMemberUsers.find((u) => u.id === memberId);
+    if (!memberId) {
+      setOName('');
+      return;
+    }
+    const member = memberByIdMap.get(memberId);
     if (!member) return;
     setOName(member.name || '');
     setOEmail(member.email || '');
@@ -1354,18 +1408,20 @@ export const AdminMembersOrg: React.FC<AdminMembersOrgProps> = ({
   };
 
   const openEditOfficer = (off: OrgOfficer) => {
+    const matchedMember = resolveOfficerMember(off);
     setEditingOfficerId(off.id);
-    setOSelectedMemberId('');
-    setOName(off.name || '');
+    setOSelectedMemberId(matchedMember?.id || '');
+    setOMemberSearch('');
+    setOName(matchedMember?.name || off.name || '');
     setOPos(off.position);
     setODiv(off.division || '');
-    setODeptId(off.departmentId || '');
-    setOEmail(off.email || '');
+    setODeptId(off.departmentId || matchedMember?.departmentId || '');
+    setOEmail(off.email || matchedMember?.email || '');
     setOPeriod(off.period || data.settings?.activePeriod || '2026-2029');
     setOIsCurrent(typeof off.isCurrent === 'boolean' ? off.isCurrent : true);
     setOOrderIndex(Number.isFinite(off.orderIndex) && off.orderIndex >= 1 ? off.orderIndex : 1);
     setOOrderTouched(true);
-    setOPhotoUrl(off.photoUrl || '');
+    setOPhotoUrl(off.photoUrl || matchedMember?.avatarUrl || '');
     setOPhotoPreviewError(false);
     setOResp(off.responsibilities || '');
     setErrorMsg('');
@@ -1374,9 +1430,14 @@ export const AdminMembersOrg: React.FC<AdminMembersOrgProps> = ({
 
   const handleCreateOfficer = async (e: React.FormEvent) => {
     e.preventDefault();
-    const cleanName = oName.trim();
+    const selectedMember = oSelectedMemberId ? memberByIdMap.get(oSelectedMemberId) : undefined;
+    if (!selectedMember) {
+      setErrorMsg('Silakan pilih anggota dari Manajemen Anggota terlebih dahulu.');
+      return;
+    }
+    const cleanName = selectedMember.name.trim();
     if (!cleanName) {
-      setErrorMsg('Nama lengkap pengurus wajib diisi.');
+      setErrorMsg('Data nama anggota di Manajemen Anggota tidak boleh kosong.');
       return;
     }
     const normalizedOrder =
@@ -1389,11 +1450,12 @@ export const AdminMembersOrg: React.FC<AdminMembersOrgProps> = ({
     setNoticeMsg('');
     try {
       const payload = {
+        userId: selectedMember.id,
         name: cleanName,
         position: oPos,
         division: oDiv.trim(),
-        departmentId: oDeptId.trim() || undefined,
-        email: oEmail.trim(),
+        departmentId: oDeptId.trim() || selectedMember.departmentId || undefined,
+        email: oEmail.trim() || selectedMember.email,
         period: oPeriod.trim() || data.settings?.activePeriod || '2026-2029',
         isCurrent: oIsCurrent,
         orderIndex: normalizedOrder,
@@ -1444,13 +1506,16 @@ export const AdminMembersOrg: React.FC<AdminMembersOrgProps> = ({
     const activeOfficersCount = sortedOfficers.filter((o) => o.isCurrent).length;
     const historyOfficersCount = sortedOfficers.length - activeOfficersCount;
     const trimmedPhotoUrl = oPhotoUrl.trim();
+    const selectedMemberDept = selectedOfficerMember
+      ? departmentMap.get(selectedOfficerMember.departmentId)
+      : undefined;
 
     return (
       <div className="space-y-6">
         <div>
           <h1 className="text-xl font-bold text-slate-900">Manajemen Pengurus Organisasi</h1>
           <p className="text-sm text-slate-500">
-            Kelola susunan pengurus aktif, urutan hierarki struktur, departemen asal, periode, dan riwayat kepengurusan SPM Farmasi.
+            Kelola susunan pengurus aktif, urutan hierarki struktur, departemen asal, periode, dan riwayat kepengurusan. Seluruh nama pengurus diambil langsung dari Manajemen Anggota.
           </p>
         </div>
 
@@ -1477,8 +1542,8 @@ export const AdminMembersOrg: React.FC<AdminMembersOrgProps> = ({
                 </h2>
                 <p className="text-xs text-slate-500">
                   {editingOfficerId
-                    ? 'Perbarui detail jabatan, departemen asal, periode, dan tanggung jawab pengurus.'
-                    : 'Lengkapi data pengurus atau ambil langsung dari daftar anggota aktif.'}
+                    ? 'Perbarui anggota tertaut, jabatan struktural, periode, dan tanggung jawab pengurus.'
+                    : 'Pilih anggota dari Manajemen Anggota untuk ditempatkan pada struktur kepengurusan.'}
                 </p>
               </div>
               {editingOfficerId && (
@@ -1493,50 +1558,94 @@ export const AdminMembersOrg: React.FC<AdminMembersOrgProps> = ({
               )}
             </div>
 
-            {!editingOfficerId && (
-              <div className="rounded-lg border border-blue-100 bg-blue-50/60 p-3">
-                <label className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-blue-900">
-                  <Sparkles className="h-3.5 w-3.5" />
-                  Ambil Data dari Anggota Terdaftar (Opsional)
+            <div className="space-y-3 rounded-lg border border-slate-200 bg-slate-50/60 p-3.5">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                1. Anggota Tertaut &amp; Struktur Jabatan
+              </p>
+
+              <div className="rounded-lg border border-blue-200 bg-blue-50/70 p-3 space-y-2">
+                <label className="flex items-center gap-1.5 text-xs font-semibold text-blue-900">
+                  <UserCheck className="h-3.5 w-3.5" />
+                  Pilih Anggota dari Manajemen Anggota <span className="text-red-600">*</span>
                 </label>
+
+                <div className="relative">
+                  <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                  <input
+                    type="text"
+                    value={oMemberSearch}
+                    onChange={(e) => setOMemberSearch(e.target.value)}
+                    placeholder="Cari nama anggota, No. KTA, NIK, atau departemen..."
+                    className="w-full rounded-lg border border-blue-200 bg-white py-1.5 pl-8 pr-3 text-xs text-slate-800 placeholder:text-slate-400 focus:border-blue-900 focus:outline-hidden"
+                  />
+                </div>
+
                 <select
+                  required
                   value={oSelectedMemberId}
                   onChange={(e) => handleSelectMemberForOfficer(e.target.value)}
-                  className="w-full rounded-lg border border-blue-200 bg-white px-3 py-2 text-xs text-slate-800 focus:border-blue-900 focus:outline-hidden"
+                  className="w-full rounded-lg border border-blue-200 bg-white px-3 py-2 text-xs font-medium text-slate-800 focus:border-blue-900 focus:outline-hidden"
                 >
-                  <option value="">-- Pilih anggota untuk mengisi otomatis --</option>
-                  {visibleMemberUsers.map((u) => {
+                  <option value="">-- Pilih anggota dari Manajemen Anggota --</option>
+                  {filteredOfficerMemberOptions.map((u) => {
                     const dept = departmentMap.get(u.departmentId);
                     return (
                       <option key={u.id} value={u.id}>
-                        {u.memberId} · {u.name} ({dept?.name || 'Tanpa Departemen'})
+                        {u.memberId} · {u.name} ({dept?.name || 'Tanpa Departemen'} ·{' '}
+                        {ROLE_DETAILS[u.role].label})
                       </option>
                     );
                   })}
                 </select>
-                <p className="mt-1 text-[11px] text-slate-600">
-                  Mengisi otomatis nama lengkap, email, departemen asal, dan saran bidang kerja.
-                </p>
-              </div>
-            )}
 
-            <div className="space-y-3 rounded-lg border border-slate-200 bg-slate-50/60 p-3.5">
-              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                1. Identitas &amp; Struktur Jabatan
-              </p>
+                {selectedOfficerMember ? (
+                  <div className="rounded-md border border-blue-200 bg-white px-3 py-2 text-[11px] text-slate-700 space-y-1">
+                    <div className="flex flex-wrap items-center justify-between gap-1.5">
+                      <span className="font-semibold text-slate-900">
+                        {selectedOfficerMember.name}
+                      </span>
+                      <span className="rounded border border-blue-200 bg-blue-50 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-blue-900">
+                        {selectedOfficerMember.memberId}
+                      </span>
+                    </div>
+                    <p className="text-slate-500">
+                      NIK: <span className="font-mono text-slate-700">{selectedOfficerMember.nik}</span>{' '}
+                      · Unit: {selectedMemberDept?.name || '-'} · Status:{' '}
+                      <span className="font-semibold capitalize text-slate-700">
+                        {selectedOfficerMember.status}
+                      </span>
+                    </p>
+                  </div>
+                ) : (
+                  <p className="text-[11px] text-slate-600">
+                    {visibleMemberUsers.length === 0
+                      ? 'Belum ada anggota di Manajemen Anggota. Tambahkan anggota terlebih dahulu.'
+                      : 'Nama pengurus diambil otomatis dari Manajemen Anggota.'}
+                  </p>
+                )}
+              </div>
 
               <div>
-                <label className="mb-1 block text-xs font-medium text-slate-700">
-                  Nama Lengkap <span className="text-red-600">*</span>
-                </label>
+                <div className="mb-1 flex items-center justify-between gap-2">
+                  <label className="block text-xs font-medium text-slate-700">
+                    Nama Lengkap Pengurus <span className="text-red-600">*</span>
+                  </label>
+                  <span className="inline-flex items-center gap-1 rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[10px] font-medium text-slate-600">
+                    <Lock className="h-2.5 w-2.5 text-blue-900" />
+                    Sinkron Manajemen Anggota
+                  </span>
+                </div>
                 <input
                   type="text"
+                  readOnly
                   required
-                  value={oName}
-                  onChange={(e) => setOName(e.target.value)}
-                  placeholder="Contoh: Hendra Wijaya, S.Farm."
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-blue-900 focus:outline-hidden"
+                  value={selectedOfficerMember?.name || oName}
+                  placeholder="Otomatis terisi setelah memilih anggota..."
+                  className="w-full cursor-not-allowed rounded-lg border border-slate-300 bg-slate-100 px-3 py-2 text-sm font-medium text-slate-800 focus:outline-hidden"
                 />
+                <p className="mt-1 text-[11px] text-slate-500">
+                  Nama mengikuti data Manajemen Anggota dan ikut diperbarui otomatis jika nama anggota diubah.
+                </p>
               </div>
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
@@ -1793,7 +1902,7 @@ export const AdminMembersOrg: React.FC<AdminMembersOrgProps> = ({
               <div>
                 <h3 className="text-sm font-bold text-slate-900">Daftar Struktur Kepengurusan</h3>
                 <p className="text-xs text-slate-500">
-                  Diurutkan berdasarkan status aktif lalu nomor urutan hierarki tampil.
+                  Seluruh nama pengurus tersinkronisasi langsung dengan data Manajemen Anggota dan diurutkan berdasarkan status aktif lalu hierarki tampil.
                 </p>
               </div>
               <div className="flex items-center gap-2 text-xs font-medium">
@@ -1825,9 +1934,13 @@ export const AdminMembersOrg: React.FC<AdminMembersOrgProps> = ({
                     </tr>
                   ) : (
                     sortedOfficers.map((off) => {
-                      const dept = off.departmentId ? departmentMap.get(off.departmentId) : undefined;
+                      const linkedMember = resolveOfficerMember(off);
+                      const displayName = linkedMember?.name || off.name;
+                      const displayMemberId = linkedMember?.memberId || off.memberId;
+                      const deptIdResolved = off.departmentId || linkedMember?.departmentId;
+                      const dept = deptIdResolved ? departmentMap.get(deptIdResolved) : undefined;
                       const isEditingRow = editingOfficerId === off.id;
-                      const initials = (off.name || 'P')
+                      const initials = (displayName || 'P')
                         .split(/\s+/)
                         .filter(Boolean)
                         .slice(0, 2)
@@ -1846,7 +1959,7 @@ export const AdminMembersOrg: React.FC<AdminMembersOrgProps> = ({
                               {safeImageUrl(off.photoUrl) ? (
                                 <img
                                   src={safeImageUrl(off.photoUrl)}
-                                  alt={off.name}
+                                  alt={displayName}
                                   onError={(e) => {
                                     e.currentTarget.style.display = 'none';
                                   }}
@@ -1858,8 +1971,15 @@ export const AdminMembersOrg: React.FC<AdminMembersOrgProps> = ({
                                 </div>
                               )}
                               <div className="min-w-0">
-                                <p className="font-semibold text-slate-900">{off.name}</p>
-                                <p className="text-xs text-slate-500">{off.email}</p>
+                                <p className="font-semibold text-slate-900">{displayName}</p>
+                                <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
+                                  {displayMemberId && (
+                                    <span className="rounded border border-blue-100 bg-blue-50 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-blue-900">
+                                      {displayMemberId}
+                                    </span>
+                                  )}
+                                  <span className="text-xs text-slate-500">{off.email}</span>
+                                </div>
                               </div>
                             </div>
                           </td>
@@ -4214,6 +4334,11 @@ export const AdminMembersOrg: React.FC<AdminMembersOrgProps> = ({
               Akun yang dihapus tidak dapat dipulihkan lagi, sesi login aktif pengguna tersebut akan
               langsung dihentikan, dan data keanggotaannya akan dikeluarkan dari daftar pengguna SPM.
             </p>
+            {officersList.some((o) => o.userId === deleteTargetUser.id) && (
+              <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] font-medium text-amber-800">
+                Anggota ini juga tercatat dalam Struktur Pengurus Organisasi dan data jabatannya akan ikut dihapus secara otomatis.
+              </p>
+            )}
 
             <div className="mt-5 flex items-center justify-end gap-2">
               <button

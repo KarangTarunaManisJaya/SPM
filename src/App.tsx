@@ -29,6 +29,7 @@ const PUBLIC_REALTIME_SCOPES = [
   'announcements',
   'aspirations',
   'documents',
+  'pkbPeriods',
   'complaints',
   'users',
 ] as const;
@@ -466,9 +467,13 @@ export default function App() {
               <NewsAndLaborPage
                 mode={publicPage}
                 news={overview.news}
+                pkbPeriods={overview.pkbPeriods || []}
+                currentUser={currentUser}
                 selectedArticle={selectedArticle}
                 onSelectArticle={setSelectedArticle}
                 onSwitchMode={(m) => handleNavigatePublic(m)}
+                onOpenAuth={() => setAuthOpen(true)}
+                onOpenPortal={() => setArea(currentUser?.role === 'anggota' ? 'portal' : 'admin')}
               />
             )}
 

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Search,
   BookOpen,
@@ -14,16 +14,61 @@ import {
   Star,
   Images,
   ExternalLink,
+  GitCompareArrows,
+  Lock,
+  Sparkles,
+  Wallet,
+  CalendarDays,
+  ArrowRight,
+  RotateCcw,
+  ChevronLeft,
+  ChevronRight,
+  Layers,
 } from 'lucide-react';
-import { NewsArticle, NewsCategory } from '../../types/spm';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import {
+  NewsArticle,
+  NewsCategory,
+  PkbClause,
+  PkbClauseTopic,
+  PkbDocumentPage,
+  PkbPeriod,
+  PublicUser,
+} from '../../types/spm';
 import { assetUrl, safeHrefUrl } from '../../lib/assetUrl';
+import {
+  PKB_2026_CLAUSES,
+  PKB_2026_EFFECTIVE_DATE,
+  PKB_2026_HIGHLIGHTS,
+  PKB_2026_PAGES,
+  PKB_2026_PDF_NAME,
+  PKB_2026_PDF_URL,
+  PKB_2026_REGISTRATION_NUMBER,
+  PKB_2026_SUMMARY,
+  PKB_2026_TITLE,
+} from '../../data/pkb2026Pages';
+import {
+  PKB_2024_CLAUSES,
+  PKB_2024_EFFECTIVE_DATE,
+  PKB_2024_HIGHLIGHTS,
+  PKB_2024_PAGES,
+  PKB_2024_PDF_NAME,
+  PKB_2024_PDF_URL,
+  PKB_2024_REGISTRATION_NUMBER,
+  PKB_2024_SUMMARY,
+  PKB_2024_TITLE,
+} from '../../data/pkb2024Pages';
 
 interface NewsAndLaborPageProps {
   mode: 'berita' | 'ketenagakerjaan';
   news: NewsArticle[];
+  pkbPeriods?: PkbPeriod[];
+  currentUser?: PublicUser | null;
   selectedArticle: NewsArticle | null;
   onSelectArticle: (article: NewsArticle | null) => void;
   onSwitchMode: (mode: 'berita' | 'ketenagakerjaan') => void;
+  onOpenAuth?: () => void;
+  onOpenPortal?: () => void;
 }
 
 const NEWS_CATEGORIES: ('Semua' | NewsCategory)[] = [
@@ -38,59 +83,277 @@ const NEWS_CATEGORIES: ('Semua' | NewsCategory)[] = [
   'Dokumentasi Kegiatan',
 ];
 
-const LABOR_GUIDES = [
+const PKB_TOPICS: ('Semua Topik' | PkbClauseTopic)[] = [
+  'Semua Topik',
+  'Upah & Lembur',
+  'Kesejahteraan & Shift',
+  'K3 & CPOB',
+  'Cuti & Hak Normatif',
+  'Bipartit & Advokasi',
+];
+
+const FALLBACK_PKB_PERIODS: PkbPeriod[] = [
   {
-    code: 'PKB Pasal 18–20',
-    title: 'Perhitungan Upah Lembur Hari Kerja & Hari Libur Resmi',
-    summary:
-      'Waktu kerja standar adalah 40 jam/minggu. Kelebihan jam kerja di hari biasa dihitung 1,5x upah sejam untuk jam pertama dan 2x untuk jam berikutnya. Kerja pada hari libur resmi dihitung 2x untuk 7/8 jam pertama, 3x untuk jam ke-8/9, dan 4x untuk jam berikutnya.',
-    points: [
-      'Wajib disertai Surat Perintah Lembur (SPL) tertulis atau elektronik sebelum pelaksanaan.',
-      'Revisi selisih absensi finger print dapat diajukan melalui Koordinator Departemen maksimal 3 hari kerja.',
-    ],
+    id: 'pkb-2026-2028',
+    periodLabel: '2026–2028',
+    title: PKB_2026_TITLE,
+    startYear: 2026,
+    endYear: 2028,
+    status: 'Berlaku',
+    registrationNumber: PKB_2026_REGISTRATION_NUMBER,
+    effectiveDate: PKB_2026_EFFECTIVE_DATE,
+    summary: PKB_2026_SUMMARY,
+    highlightChanges: PKB_2026_HIGHLIGHTS,
+    linkedDocumentId: 'doc-5',
+    attachmentName: PKB_2026_PDF_NAME,
+    attachmentUrl: PKB_2026_PDF_URL,
+    memberOnlyDocument: true,
+    orderIndex: 1,
+    updatedAt: PKB_2026_EFFECTIVE_DATE,
+    clauses: PKB_2026_CLAUSES,
+    pages: PKB_2026_PAGES,
   },
   {
-    code: 'Standar K3 & CPOB',
-    title: 'Hak Keselamatan Penanganan Bahan Aktif Farmasi & Ruang Steril',
-    summary:
-      'Setiap pekerja di QC, R&D, Microbiology, Laboratory, dan Production steril berhak atas alat pelindung diri (APD) yang memadai, pengujian kualitas udara ruang kerja, serta pemeriksaan kesehatan khusus (MCU) berkala tanpa pemotongan gaji.',
-    points: [
-      'Pekerja berhak menghentikan pekerjaan sementara apabila fume hood atau sistem isolasi B3 mengalami gangguan fungsi.',
-      'Tunjangan risiko kerja berlaku proporsional sesuai tingkat paparan unit kerja.',
-    ],
-  },
-  {
-    code: 'PKB Pasal 28–31',
-    title: 'Hak Cuti Normatif, Cuti Haid, Cuti Melahirkan & Izin Khusus',
-    summary:
-      'Cuti tahunan 12 hari kerja (plus tambahan masa kerja), cuti melahirkan 3 bulan penuh dengan upah tetap 100%, cuti haid hari ke-1 & ke-2 sesuai keterangan medis klinik, serta izin menikah/kelahiran anak/duka keluarga inti.',
-    points: [
-      'Pengambilan cuti normatif tidak menggugurkan komponen tunjangan tetap maupun bonus tahunan.',
-      'Penolakan cuti sepihak tanpa alasan operasional mendesak dapat diadukan melalui Portal Advokasi.',
-    ],
-  },
-  {
-    code: 'LKS Bipartit & PHI',
-    title: 'Prosedur Penyelesaian Keluh Kesah & Pendampingan Sanksi Disiplin',
-    summary:
-      'Setiap anggota yang dipanggil untuk proses klarifikasi atau teguran berhak didampingi oleh Pengurus Bidang Advokasi SPM sejak tahap awal di tingkat departemen hingga perundingan LKS Bipartit.',
-    points: [
-      'Gunakan fitur Pengaduan & Konsultasi di Portal Anggota untuk menerbitkan surat kuasa pendampingan resmi.',
-      'Seluruh catatan pengaduan dijaga kerahasiaannya oleh Tim Advokasi SPM.',
-    ],
+    id: 'pkb-2024-2026',
+    periodLabel: '2024–2026',
+    title: PKB_2024_TITLE,
+    startYear: 2024,
+    endYear: 2026,
+    status: 'Arsip',
+    registrationNumber: PKB_2024_REGISTRATION_NUMBER,
+    effectiveDate: PKB_2024_EFFECTIVE_DATE,
+    summary: PKB_2024_SUMMARY,
+    highlightChanges: PKB_2024_HIGHLIGHTS,
+    linkedDocumentId: 'doc-2',
+    attachmentName: PKB_2024_PDF_NAME,
+    attachmentUrl: PKB_2024_PDF_URL,
+    memberOnlyDocument: true,
+    orderIndex: 2,
+    updatedAt: PKB_2024_EFFECTIVE_DATE,
+    clauses: PKB_2024_CLAUSES,
+    pages: PKB_2024_PAGES,
   },
 ];
+
+function renderTopicIcon(topic: PkbClauseTopic) {
+  if (topic === 'Upah & Lembur') return <Clock className="h-4 w-4 text-blue-900" />;
+  if (topic === 'K3 & CPOB') return <Shield className="h-4 w-4 text-emerald-700" />;
+  if (topic === 'Cuti & Hak Normatif') return <BookOpen className="h-4 w-4 text-blue-900" />;
+  if (topic === 'Kesejahteraan & Shift') return <Wallet className="h-4 w-4 text-amber-700" />;
+  return <FileCheck className="h-4 w-4 text-blue-900" />;
+}
+
+function formatStatusTone(status: PkbPeriod['status']) {
+  if (status === 'Berlaku') {
+    return {
+      text: 'text-emerald-800',
+      border: 'border-emerald-200',
+      bg: 'bg-emerald-50/80',
+      label: 'Berlaku Saat Ini',
+    };
+  }
+  if (status === 'Draf Perundingan') {
+    return {
+      text: 'text-amber-800',
+      border: 'border-amber-200',
+      bg: 'bg-amber-50/80',
+      label: 'Draf Perundingan',
+    };
+  }
+  return {
+    text: 'text-slate-600',
+    border: 'border-slate-200',
+    bg: 'bg-slate-50',
+    label: 'Arsip Periode Sebelumnya',
+  };
+}
 
 export const NewsAndLaborPage: React.FC<NewsAndLaborPageProps> = ({
   mode,
   news,
+  pkbPeriods,
+  currentUser,
   selectedArticle,
   onSelectArticle,
   onSwitchMode,
+  onOpenAuth,
+  onOpenPortal,
 }) => {
+  const prefersReducedMotion = useReducedMotion();
+
+  // News state
   const [selectedCategory, setSelectedCategory] = useState<'Semua' | NewsCategory>('Semua');
   const [search, setSearch] = useState('');
   const [lightboxImage, setLightboxImage] = useState<string | null>(null);
+
+  // PKB & Labor Info state
+  const sortedPeriods = useMemo(() => {
+    const source = pkbPeriods && pkbPeriods.length > 0 ? pkbPeriods : FALLBACK_PKB_PERIODS;
+    return [...source].sort((a, b) => b.startYear - a.startYear || a.orderIndex - b.orderIndex);
+  }, [pkbPeriods]);
+
+  const defaultActivePeriod = useMemo(() => {
+    return sortedPeriods.find((p) => p.status === 'Berlaku') || sortedPeriods[0];
+  }, [sortedPeriods]);
+
+  const [selectedPeriodId, setSelectedPeriodId] = useState<string>(() => defaultActivePeriod?.id || '');
+  const [laborSearch, setLaborSearch] = useState('');
+  const [selectedTopic, setSelectedTopic] = useState<'Semua Topik' | PkbClauseTopic>('Semua Topik');
+  const [onlyChangedClauses, setOnlyChangedClauses] = useState(false);
+  const [compareMode, setCompareMode] = useState(false);
+  const [compareLeftId, setCompareLeftId] = useState<string>('');
+  const [compareRightId, setCompareRightId] = useState<string>('');
+  const [periodContentView, setPeriodContentView] = useState<'pages' | 'clauses'>('pages');
+  const [pageDisplayMode, setPageDisplayMode] = useState<'all' | 'single'>('all');
+  const [focusedPageNumber, setFocusedPageNumber] = useState<number>(1);
+
+  useEffect(() => {
+    if (sortedPeriods.length === 0) return;
+    if (!selectedPeriodId || !sortedPeriods.some((p) => p.id === selectedPeriodId)) {
+      setSelectedPeriodId(defaultActivePeriod?.id || sortedPeriods[0].id);
+    }
+    if (!compareRightId || !sortedPeriods.some((p) => p.id === compareRightId)) {
+      setCompareRightId(defaultActivePeriod?.id || sortedPeriods[0].id);
+    }
+    if (!compareLeftId || !sortedPeriods.some((p) => p.id === compareLeftId)) {
+      const archiveFallback =
+        sortedPeriods.find((p) => p.id !== (defaultActivePeriod?.id || sortedPeriods[0].id)) ||
+        sortedPeriods[sortedPeriods.length - 1];
+      setCompareLeftId(archiveFallback.id);
+    }
+  }, [sortedPeriods, selectedPeriodId, compareLeftId, compareRightId, defaultActivePeriod]);
+
+  const activePeriod = useMemo(
+    () => sortedPeriods.find((p) => p.id === selectedPeriodId) || sortedPeriods[0],
+    [sortedPeriods, selectedPeriodId]
+  );
+
+  const activePeriodPages: PkbDocumentPage[] = useMemo(() => {
+    if (!activePeriod) return [];
+    if (Array.isArray(activePeriod.pages) && activePeriod.pages.length > 0) {
+      return activePeriod.pages;
+    }
+    if (activePeriod.id === 'pkb-2026-2028' || activePeriod.startYear === 2026) {
+      return PKB_2026_PAGES;
+    }
+    if (activePeriod.id === 'pkb-2024-2026' || activePeriod.startYear === 2024) {
+      return PKB_2024_PAGES;
+    }
+    return [];
+  }, [activePeriod]);
+
+  useEffect(() => {
+    if (activePeriodPages.length > 0) {
+      setPeriodContentView('pages');
+      setFocusedPageNumber(activePeriodPages[0].pageNumber);
+    } else {
+      setPeriodContentView('clauses');
+    }
+  }, [activePeriod?.id, activePeriodPages.length]);
+
+  const laborQuery = laborSearch.trim().toLowerCase();
+
+  const filteredPages = useMemo(() => {
+    if (activePeriodPages.length === 0) return [];
+    if (!laborQuery) return activePeriodPages;
+    return activePeriodPages.filter((pg) => {
+      return (
+        String(pg.pageNumber).includes(laborQuery) ||
+        (pg.bookPageRange || '').toLowerCase().includes(laborQuery) ||
+        (pg.sectionLabel || '').toLowerCase().includes(laborQuery) ||
+        pg.title.toLowerCase().includes(laborQuery) ||
+        pg.content.toLowerCase().includes(laborQuery)
+      );
+    });
+  }, [activePeriodPages, laborQuery]);
+
+  const filteredClauses = useMemo(() => {
+    if (!activePeriod) return [];
+    return activePeriod.clauses.filter((clause) => {
+      if (selectedTopic !== 'Semua Topik' && clause.topic !== selectedTopic) return false;
+      if (onlyChangedClauses && clause.changeType === 'Tetap') return false;
+      if (!laborQuery) return true;
+      return (
+        clause.code.toLowerCase().includes(laborQuery) ||
+        clause.topic.toLowerCase().includes(laborQuery) ||
+        clause.title.toLowerCase().includes(laborQuery) ||
+        clause.summary.toLowerCase().includes(laborQuery) ||
+        (clause.changeNote || '').toLowerCase().includes(laborQuery) ||
+        clause.points.some((pt) => pt.toLowerCase().includes(laborQuery))
+      );
+    });
+  }, [activePeriod, selectedTopic, onlyChangedClauses, laborQuery]);
+
+  const comparisonLeft = useMemo(
+    () => sortedPeriods.find((p) => p.id === compareLeftId) || sortedPeriods[sortedPeriods.length - 1],
+    [sortedPeriods, compareLeftId]
+  );
+  const comparisonRight = useMemo(
+    () => sortedPeriods.find((p) => p.id === compareRightId) || sortedPeriods[0],
+    [sortedPeriods, compareRightId]
+  );
+
+  const comparisonRows = useMemo(() => {
+    if (!comparisonLeft || !comparisonRight) return [];
+    const rows: Array<{
+      key: string;
+      topic: PkbClauseTopic;
+      code: string;
+      leftClause?: PkbClause;
+      rightClause?: PkbClause;
+    }> = [];
+
+    const matchedLeftIds = new Set<string>();
+    for (const right of comparisonRight.clauses) {
+      const byCode = comparisonLeft.clauses.find(
+        (l) => !matchedLeftIds.has(l.id) && l.code.toLowerCase() === right.code.toLowerCase()
+      );
+      const byTopic =
+        byCode ||
+        comparisonLeft.clauses.find(
+          (l) => !matchedLeftIds.has(l.id) && l.topic === right.topic
+        );
+      if (byTopic) matchedLeftIds.add(byTopic.id);
+      rows.push({
+        key: `cmp-${right.id}`,
+        topic: right.topic,
+        code: right.code,
+        leftClause: byTopic,
+        rightClause: right,
+      });
+    }
+
+    for (const left of comparisonLeft.clauses) {
+      if (matchedLeftIds.has(left.id)) continue;
+      rows.push({
+        key: `cmp-left-${left.id}`,
+        topic: left.topic,
+        code: left.code,
+        leftClause: left,
+        rightClause: undefined,
+      });
+    }
+
+    return rows.filter((row) => {
+      if (selectedTopic !== 'Semua Topik' && row.topic !== selectedTopic) return false;
+      if (onlyChangedClauses && row.rightClause?.changeType === 'Tetap' && row.leftClause) {
+        return false;
+      }
+      if (!laborQuery) return true;
+      const haystack = [
+        row.code,
+        row.topic,
+        row.leftClause?.title || '',
+        row.leftClause?.summary || '',
+        row.rightClause?.title || '',
+        row.rightClause?.summary || '',
+        row.rightClause?.changeNote || '',
+      ]
+        .join(' ')
+        .toLowerCase();
+      return haystack.includes(laborQuery);
+    });
+  }, [comparisonLeft, comparisonRight, selectedTopic, onlyChangedClauses, laborQuery]);
 
   const query = search.trim().toLowerCase();
   const filteredNews = news.filter((item) => {
@@ -112,19 +375,28 @@ export const NewsAndLaborPage: React.FC<NewsAndLaborPageProps> = ({
     onSelectArticle(null);
   };
 
+  const resetLaborFilters = () => {
+    setLaborSearch('');
+    setSelectedTopic('Semua Topik');
+    setOnlyChangedClauses(false);
+  };
+
+  const hasLaborFilters =
+    Boolean(laborSearch.trim()) || selectedTopic !== 'Semua Topik' || onlyChangedClauses;
+
   return (
     <div className="mx-auto max-w-7xl space-y-10 px-6 py-12">
       {/* Header + Sub-Mode Switcher */}
       <div className="flex flex-col justify-between gap-6 border-b border-slate-200 pb-8 md:flex-row md:items-end">
-        <div>
-          <p className="text-xs font-semibold text-blue-900">Pusat Informasi & Edukasi Pekerja</p>
-          <h1 className="mt-2 text-3xl font-bold tracking-tight text-slate-900 sm:text-4xl">
+        <div className="max-w-2xl">
+          <p className="text-xs font-semibold text-blue-900">Pusat Informasi &amp; Edukasi Pekerja</p>
+          <h1 className="mt-2 text-3xl font-bold tracking-tight text-slate-900 sm:text-4xl [text-wrap:balance]">
             {mode === 'berita' ? 'Berita dan Informasi Organisasi' : 'Informasi Ketenagakerjaan & PKB'}
           </h1>
-          <p className="mt-3 max-w-2xl text-sm leading-relaxed text-slate-600">
+          <p className="mt-3 text-sm leading-relaxed text-slate-600">
             {mode === 'berita'
               ? 'Publikasi resmi berita organisasi, hasil perundingan bipartit, peraturan perusahaan, dan dokumentasi kegiatan pekerja.'
-              : 'Referensi cepat hak normatif pekerja farmasi, perhitungan lembur, standar keselamatan K3 CPOB, dan prosedur advokasi.'}
+              : 'Referensi terstruktur Perjanjian Kerja Bersama (PKB) lintas periode 2024–2026, 2026–2028, dan periode berikutnya mencakup hak normatif, lembur, K3 CPOB, serta prosedur advokasi.'}
           </p>
         </div>
 
@@ -136,7 +408,7 @@ export const NewsAndLaborPage: React.FC<NewsAndLaborPageProps> = ({
               mode === 'berita' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            Berita & Artikel
+            Berita &amp; Artikel
           </button>
           <button
             type="button"
@@ -279,25 +551,805 @@ export const NewsAndLaborPage: React.FC<NewsAndLaborPageProps> = ({
           </div>
         </>
       ) : (
-        <div className="grid grid-cols-1 gap-8 md:grid-cols-2">
-          {LABOR_GUIDES.map((guide, i) => (
-            <div key={guide.code} className="rounded-xl border border-slate-200 bg-white p-7">
-              <div className="flex items-center gap-2 text-xs font-semibold text-blue-900">
-                {i === 0 && <Clock className="h-4 w-4" />}
-                {i === 1 && <Shield className="h-4 w-4" />}
-                {i === 2 && <BookOpen className="h-4 w-4" />}
-                {i === 3 && <FileCheck className="h-4 w-4" />}
-                <span>{guide.code}</span>
+        <div className="space-y-8">
+          {/* Bar Pemilih Periode PKB & Mode Bandingkan */}
+          <div className="flex flex-col gap-4 rounded-xl border border-slate-200 bg-white p-5 lg:flex-row lg:items-center lg:justify-between">
+            <div className="space-y-1.5">
+              <div className="flex items-center gap-2 text-xs font-semibold text-slate-600">
+                <CalendarDays className="h-3.5 w-3.5 text-blue-900" />
+                <span>Pilih Periode Perjanjian Kerja Bersama (PKB)</span>
+                <span aria-hidden="true">·</span>
+                <span className="font-mono tabular-nums text-slate-500">
+                  {sortedPeriods.length} Periode Tersedia
+                </span>
               </div>
-              <h2 className="mt-2 text-xl font-bold text-slate-900">{guide.title}</h2>
-              <p className="mt-3 text-sm leading-relaxed text-slate-600">{guide.summary}</p>
-              <ul className="mt-4 space-y-2 border-t border-slate-100 pt-4 text-sm text-slate-700">
-                {guide.points.map((pt, idx) => (
-                  <li key={idx}>· {pt}</li>
-                ))}
-              </ul>
+
+              <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                {sortedPeriods.map((period) => {
+                  const isActive = !compareMode && activePeriod?.id === period.id;
+                  return (
+                    <button
+                      key={period.id}
+                      type="button"
+                      onClick={() => {
+                        setCompareMode(false);
+                        setSelectedPeriodId(period.id);
+                      }}
+                      className={`inline-flex items-center gap-2 rounded-lg border px-3.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                        isActive
+                          ? 'border-blue-900 bg-blue-900 text-white shadow-xs'
+                          : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-slate-300 hover:bg-white hover:text-slate-900'
+                      }`}
+                    >
+                      <span className="font-mono tabular-nums">{period.periodLabel}</span>
+                      <span aria-hidden="true" className={isActive ? 'text-blue-200' : 'text-slate-300'}>
+                        ·
+                      </span>
+                      <span
+                        className={
+                          isActive
+                            ? 'text-blue-100'
+                            : period.status === 'Berlaku'
+                              ? 'text-emerald-700'
+                              : period.status === 'Draf Perundingan'
+                                ? 'text-amber-700'
+                                : 'text-slate-500'
+                        }
+                      >
+                        {period.status}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-          ))}
+
+            {sortedPeriods.length >= 2 && (
+              <div className="flex items-center gap-2 self-start lg:self-center">
+                <button
+                  type="button"
+                  onClick={() => setCompareMode((prev) => !prev)}
+                  className={`inline-flex items-center gap-2 rounded-lg border px-4 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                    compareMode
+                      ? 'border-blue-900 bg-blue-900 text-white'
+                      : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-50'
+                  }`}
+                >
+                  <GitCompareArrows className="h-3.5 w-3.5" />
+                  {compareMode ? 'Kembali ke Tampilan Periode' : 'Bandingkan Antar Periode'}
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* Search & Topic Filters */}
+          <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {PKB_TOPICS.map((topic) => (
+                <button
+                  key={topic}
+                  type="button"
+                  onClick={() => {
+                    setSelectedTopic(topic);
+                    if (topic !== 'Semua Topik') {
+                      setPeriodContentView('clauses');
+                    }
+                  }}
+                  className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                    selectedTopic === topic
+                      ? 'border-blue-900 bg-blue-900 text-white'
+                      : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:text-slate-900'
+                  }`}
+                >
+                  {topic}
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={() => {
+                  setOnlyChangedClauses((prev) => {
+                    const next = !prev;
+                    if (next) setPeriodContentView('clauses');
+                    return next;
+                  });
+                }}
+                className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                  onlyChangedClauses
+                    ? 'border-emerald-700 bg-emerald-50 text-emerald-900'
+                    : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:text-slate-900'
+                }`}
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                Hanya Pembaruan / Baru
+              </button>
+            </div>
+
+            <div className="flex items-center gap-2 w-full lg:w-80 shrink-0">
+              <div className="relative flex-1">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="text"
+                  value={laborSearch}
+                  onChange={(e) => setLaborSearch(e.target.value)}
+                  placeholder="Cari pasal, lembur, shift, K3, cuti..."
+                  className="w-full rounded-lg border border-slate-300 bg-white py-2 pl-9 pr-3 text-sm focus:border-blue-900 focus:outline-hidden"
+                />
+              </div>
+              {hasLaborFilters && (
+                <button
+                  type="button"
+                  onClick={resetLaborFilters}
+                  title="Atur ulang filter"
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900 whitespace-nowrap shrink-0"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  Reset
+                </button>
+              )}
+            </div>
+          </div>
+
+          <AnimatePresence mode="wait">
+            {compareMode && comparisonLeft && comparisonRight ? (
+              <motion.div
+                key={`pkb-compare-${comparisonLeft.id}-${comparisonRight.id}`}
+                initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -6 }}
+                transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+                className="space-y-6"
+              >
+                {/* Selector Bar for Comparison */}
+                <div className="grid grid-cols-1 gap-4 rounded-xl border border-slate-200 bg-white p-5 md:grid-cols-2">
+                  <div>
+                    <label className="mb-1.5 block text-xs font-semibold text-slate-600">
+                      Periode Pembanding (Lama / Sebelumnya)
+                    </label>
+                    <select
+                      value={comparisonLeft.id}
+                      onChange={(e) => setCompareLeftId(e.target.value)}
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-900 focus:border-blue-900 focus:outline-hidden"
+                    >
+                      {sortedPeriods.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          PKB {p.periodLabel} · {p.status}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="mb-1.5 block text-xs font-semibold text-slate-600">
+                      Periode Pembanding (Baru / Berlaku)
+                    </label>
+                    <select
+                      value={comparisonRight.id}
+                      onChange={(e) => setCompareRightId(e.target.value)}
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-900 focus:border-blue-900 focus:outline-hidden"
+                    >
+                      {sortedPeriods.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          PKB {p.periodLabel} · {p.status}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                {/* Comparison Matrix */}
+                {comparisonRows.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-slate-300 bg-white p-10 text-center text-sm text-slate-500">
+                    Tidak ada pasal yang cocok dengan filter perbandingan saat ini.
+                  </div>
+                ) : (
+                  <div className="space-y-4">
+                    {comparisonRows.map((row) => (
+                      <div
+                        key={row.key}
+                        className="overflow-hidden rounded-xl border border-slate-200 bg-white"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50/70 px-6 py-3.5 text-xs">
+                          <div className="flex items-center gap-2 font-semibold text-slate-800">
+                            {renderTopicIcon(row.topic)}
+                            <span>{row.topic}</span>
+                            <span aria-hidden="true" className="text-slate-300">·</span>
+                            <span className="font-mono text-blue-900">{row.code}</span>
+                          </div>
+                          {row.rightClause && (
+                            <span
+                              className={`font-semibold ${
+                                row.rightClause.changeType === 'Baru'
+                                  ? 'text-blue-900'
+                                  : row.rightClause.changeType === 'Diperbarui'
+                                    ? 'text-emerald-700'
+                                    : 'text-slate-500'
+                              }`}
+                            >
+                              Status di {comparisonRight.periodLabel}: {row.rightClause.changeType}
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="grid grid-cols-1 divide-y divide-slate-200 md:grid-cols-2 md:divide-x md:divide-y-0">
+                          {/* Left Period Column */}
+                          <div className="p-6">
+                            <p className="font-mono text-[11px] font-semibold text-slate-500 tabular-nums">
+                              PKB {comparisonLeft.periodLabel} · {comparisonLeft.status}
+                            </p>
+                            {row.leftClause ? (
+                              <>
+                                <h3 className="mt-1.5 text-base font-bold text-slate-900">
+                                  {row.leftClause.title}
+                                </h3>
+                                <p className="mt-2 text-sm leading-relaxed text-slate-600">
+                                  {row.leftClause.summary}
+                                </p>
+                                {row.leftClause.points.length > 0 && (
+                                  <ul className="mt-3 space-y-1.5 border-t border-slate-100 pt-3 text-xs leading-relaxed text-slate-600">
+                                    {row.leftClause.points.map((pt, idx) => (
+                                      <li key={idx}>· {pt}</li>
+                                    ))}
+                                  </ul>
+                                )}
+                              </>
+                            ) : (
+                              <p className="mt-3 text-xs italic text-slate-400">
+                                Ketentuan belum tercantum sebagai pasal terpisah pada periode {comparisonLeft.periodLabel}.
+                              </p>
+                            )}
+                          </div>
+
+                          {/* Right Period Column */}
+                          <div className="p-6 bg-slate-50/30">
+                            <p className="font-mono text-[11px] font-semibold text-blue-900 tabular-nums">
+                              PKB {comparisonRight.periodLabel} · {comparisonRight.status}
+                            </p>
+                            {row.rightClause ? (
+                              <>
+                                <h3 className="mt-1.5 text-base font-bold text-slate-900">
+                                  {row.rightClause.title}
+                                </h3>
+                                <p className="mt-2 text-sm leading-relaxed text-slate-700">
+                                  {row.rightClause.summary}
+                                </p>
+                                {row.rightClause.changeNote && (
+                                  <div className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50/70 px-3.5 py-2.5 text-xs leading-relaxed text-emerald-950">
+                                    <span className="font-semibold">Ringkasan Pembaruan: </span>
+                                    {row.rightClause.changeNote}
+                                  </div>
+                                )}
+                                {row.rightClause.points.length > 0 && (
+                                  <ul className="mt-3 space-y-1.5 border-t border-slate-200/80 pt-3 text-xs leading-relaxed text-slate-700">
+                                    {row.rightClause.points.map((pt, idx) => (
+                                      <li key={idx}>· {pt}</li>
+                                    ))}
+                                  </ul>
+                                )}
+                              </>
+                            ) : (
+                              <p className="mt-3 text-xs italic text-slate-400">
+                                Tidak tercantum lagi pada periode {comparisonRight.periodLabel}.
+                              </p>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </motion.div>
+            ) : activePeriod ? (
+              <motion.div
+                key={`pkb-period-${activePeriod.id}`}
+                initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -6 }}
+                transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+                className="space-y-8"
+              >
+                {/* Period Overview Card */}
+                {(() => {
+                  const tone = formatStatusTone(activePeriod.status);
+                  const isPkb2026 =
+                    activePeriod.id === 'pkb-2026-2028' || activePeriod.startYear === 2026;
+                  const isPkb2024 =
+                    activePeriod.id === 'pkb-2024-2026' || activePeriod.startYear === 2024;
+                  const requiresMemberLogin = Boolean(
+                    activePeriod.memberOnlyDocument || isPkb2026 || isPkb2024
+                  );
+                  const isLockedForGuest = requiresMemberLogin && !currentUser;
+                  const fallbackPdfUrl = isPkb2026
+                    ? PKB_2026_PDF_URL
+                    : isPkb2024
+                      ? PKB_2024_PDF_URL
+                      : undefined;
+                  const resolvedDocUrl = isLockedForGuest
+                    ? undefined
+                    : activePeriod.attachmentUrl || fallbackPdfUrl;
+                  const safeDocUrl = resolvedDocUrl ? safeHrefUrl(resolvedDocUrl) : '#';
+                  const hasDownloadableDoc = !isLockedForGuest && safeDocUrl !== '#';
+                  const isExternalDoc = Boolean(
+                    resolvedDocUrl && /^https?:\/\//i.test(resolvedDocUrl)
+                  );
+                  const isPdfDoc = Boolean(
+                    resolvedDocUrl?.toLowerCase().includes('.pdf') ||
+                      activePeriod.attachmentName?.toLowerCase().endsWith('.pdf')
+                  );
+                  const downloadFilename =
+                    activePeriod.attachmentName ||
+                    (isPkb2026
+                      ? PKB_2026_PDF_NAME
+                      : isPkb2024
+                        ? PKB_2024_PDF_NAME
+                        : `PKB-${activePeriod.periodLabel.replace(/[^a-zA-Z0-9-]/g, '-')}.${isPdfDoc ? 'pdf' : 'txt'}`);
+
+                  const handleDownloadPeriodDoc = () => {
+                    if (isLockedForGuest) {
+                      onOpenAuth?.();
+                      return;
+                    }
+                    if (!hasDownloadableDoc) return;
+                    const link = document.createElement('a');
+                    link.href = safeDocUrl;
+                    link.download = downloadFilename;
+                    if (isExternalDoc) {
+                      link.target = '_blank';
+                      link.rel = 'noopener noreferrer';
+                    }
+                    document.body.appendChild(link);
+                    link.click();
+                    document.body.removeChild(link);
+                  };
+
+                  return (
+                    <section className="rounded-xl border border-slate-200 bg-white p-6 sm:p-8">
+                      <div className="flex flex-col justify-between gap-6 lg:flex-row lg:items-start">
+                        <div className="max-w-3xl space-y-3">
+                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500 tabular-nums">
+                            <span className={`font-semibold ${tone.text}`}>{tone.label}</span>
+                            <span aria-hidden="true">·</span>
+                            <span className="font-mono font-semibold text-slate-800">
+                              Periode {activePeriod.periodLabel}
+                            </span>
+                            {activePeriod.effectiveDate && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span>Berlaku sejak {activePeriod.effectiveDate}</span>
+                              </>
+                            )}
+                            {activePeriod.registrationNumber && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span className="font-mono">{activePeriod.registrationNumber}</span>
+                              </>
+                            )}
+                          </div>
+
+                          <h2 className="text-2xl font-bold tracking-tight text-slate-900 [text-wrap:balance]">
+                            {activePeriod.title}
+                          </h2>
+                          <p className="text-sm leading-relaxed text-slate-600">
+                            {activePeriod.summary}
+                          </p>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                          {isLockedForGuest ? (
+                            <button
+                              type="button"
+                              onClick={() => onOpenAuth?.()}
+                              className="inline-flex items-center gap-2 rounded-lg border border-blue-900 bg-blue-900 px-4 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-blue-950 whitespace-nowrap"
+                            >
+                              <Lock className="h-3.5 w-3.5" />
+                              <span>Masuk Anggota untuk Unduh PDF PKB {activePeriod.periodLabel}</span>
+                            </button>
+                          ) : hasDownloadableDoc ? (
+                            <>
+                              <button
+                                type="button"
+                                onClick={handleDownloadPeriodDoc}
+                                className="inline-flex items-center gap-2 rounded-lg bg-blue-900 px-4 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-blue-950 whitespace-nowrap"
+                              >
+                                <Download className="h-3.5 w-3.5" />
+                                <span>
+                                  {isPdfDoc
+                                    ? `Unduh PDF PKB ${activePeriod.periodLabel}`
+                                    : `Unduh Naskah PKB ${activePeriod.periodLabel}`}
+                                </span>
+                              </button>
+                              {isPdfDoc && (
+                                <a
+                                  href={safeDocUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 whitespace-nowrap"
+                                >
+                                  <ExternalLink className="h-3.5 w-3.5" />
+                                  <span>Buka PDF</span>
+                                </a>
+                              )}
+                            </>
+                          ) : currentUser && onOpenPortal ? (
+                            <button
+                              type="button"
+                              onClick={onOpenPortal}
+                              className="inline-flex items-center gap-2 rounded-lg border border-blue-900 bg-white px-4 py-2.5 text-xs font-semibold text-blue-900 transition-colors hover:bg-blue-50 whitespace-nowrap"
+                            >
+                              <FileText className="h-3.5 w-3.5" />
+                              Lihat di Arsip Dokumen Portal
+                            </button>
+                          ) : null}
+                        </div>
+                      </div>
+
+                      {activePeriod.highlightChanges && activePeriod.highlightChanges.length > 0 && (
+                        <div className="mt-6 border-t border-slate-100 pt-5">
+                          <p className="text-xs font-bold tracking-wide text-slate-900">
+                            Pokok Kesepakatan &amp; Pembaruan Periode {activePeriod.periodLabel}
+                          </p>
+                          <ul className="mt-3 grid grid-cols-1 gap-2.5 text-sm leading-relaxed text-slate-700 md:grid-cols-2">
+                            {activePeriod.highlightChanges.map((item, idx) => (
+                              <li key={idx} className="flex items-start gap-2.5">
+                                <span className="mt-0.5 font-mono text-xs font-semibold text-blue-900 tabular-nums">
+                                  0{idx + 1}.
+                                </span>
+                                <span>{item}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+                    </section>
+                  );
+                })()}
+
+                {/* Sub-Tab Switcher: Naskah Lengkap Per Halaman vs Ringkasan Pasal */}
+                {activePeriodPages.length > 0 && (
+                  <div className="flex flex-col justify-between gap-4 rounded-xl border border-slate-200 bg-white p-4 sm:flex-row sm:items-center">
+                    <div className="flex flex-wrap items-center gap-1.5 rounded-lg bg-slate-100 p-1">
+                      <button
+                        type="button"
+                        onClick={() => setPeriodContentView('pages')}
+                        className={`inline-flex items-center gap-2 rounded-md px-3.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap ${
+                          periodContentView === 'pages'
+                            ? 'bg-white text-blue-900 shadow-xs'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        <BookOpen className="h-3.5 w-3.5" />
+                        <span>Naskah Lengkap Per Halaman ({activePeriodPages.length} Hal.)</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPeriodContentView('clauses')}
+                        className={`inline-flex items-center gap-2 rounded-md px-3.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap ${
+                          periodContentView === 'clauses'
+                            ? 'bg-white text-blue-900 shadow-xs'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        <Layers className="h-3.5 w-3.5" />
+                        <span>Ringkasan Pasal &amp; Topik ({filteredClauses.length})</span>
+                      </button>
+                    </div>
+
+                    {periodContentView === 'pages' && (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <div className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-50 p-0.5">
+                          <button
+                            type="button"
+                            onClick={() => setPageDisplayMode('all')}
+                            className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+                              pageDisplayMode === 'all'
+                                ? 'bg-blue-900 text-white'
+                                : 'text-slate-600 hover:text-slate-900'
+                            }`}
+                          >
+                            Semua Halaman ({filteredPages.length})
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPageDisplayMode('single');
+                              if (
+                                filteredPages.length > 0 &&
+                                !filteredPages.some((p) => p.pageNumber === focusedPageNumber)
+                              ) {
+                                setFocusedPageNumber(filteredPages[0].pageNumber);
+                              }
+                            }}
+                            className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+                              pageDisplayMode === 'single'
+                                ? 'bg-blue-900 text-white'
+                                : 'text-slate-600 hover:text-slate-900'
+                            }`}
+                          >
+                            Fokus 1 Halaman
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {activePeriodPages.length > 0 && periodContentView === 'pages' ? (
+                  <div className="space-y-6">
+                    {/* Quick Page Jump Index */}
+                    <div className="rounded-xl border border-slate-200 bg-white p-5">
+                      <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
+                        <div>
+                          <h3 className="text-sm font-bold text-slate-900">
+                            Daftar Halaman Naskah Resmi PKB {activePeriod.periodLabel}
+                          </h3>
+                          <p className="mt-0.5 text-xs text-slate-500">
+                            Seluruh isi buku PKB PT. Nulab Pharmaceutical Indonesia &amp; SPM disusun per halaman sesuai dokumen PDF resmi ({activePeriodPages.length} halaman).
+                          </p>
+                        </div>
+                        <span className="font-mono text-xs font-semibold text-blue-900 tabular-nums">
+                          {filteredPages.length} / {activePeriodPages.length} Halaman Ditampilkan
+                        </span>
+                      </div>
+
+                      <div className="mt-3 flex flex-wrap gap-1.5">
+                        {activePeriodPages.map((pg) => {
+                          const isMatched = filteredPages.some((fp) => fp.pageNumber === pg.pageNumber);
+                          const isCurrent =
+                            pageDisplayMode === 'single' && focusedPageNumber === pg.pageNumber;
+                          return (
+                            <button
+                              key={pg.pageNumber}
+                              type="button"
+                              disabled={!isMatched}
+                              onClick={() => {
+                                setFocusedPageNumber(pg.pageNumber);
+                                if (pageDisplayMode === 'all') {
+                                  const el = document.getElementById(`pkb-page-${pg.pageNumber}`);
+                                  el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                                }
+                              }}
+                              title={pg.title}
+                              className={`rounded-md border px-2.5 py-1 font-mono text-xs font-semibold tabular-nums transition-colors ${
+                                isCurrent
+                                  ? 'border-blue-900 bg-blue-900 text-white'
+                                  : isMatched
+                                    ? 'border-slate-200 bg-slate-50 text-slate-700 hover:border-blue-900 hover:bg-blue-50 hover:text-blue-900'
+                                    : 'cursor-not-allowed border-slate-100 bg-slate-50/40 text-slate-300'
+                              }`}
+                            >
+                              Hal. {pg.pageNumber}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {filteredPages.length === 0 ? (
+                      <div className="rounded-xl border border-dashed border-slate-300 bg-white p-12 text-center">
+                        <p className="text-sm font-semibold text-slate-700">
+                          Tidak ada halaman naskah PKB yang memuat kata kunci &ldquo;{laborSearch}&rdquo;.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={resetLaborFilters}
+                          className="mt-4 inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                        >
+                          <RotateCcw className="h-3.5 w-3.5" />
+                          Tampilkan Semua Halaman
+                        </button>
+                      </div>
+                    ) : pageDisplayMode === 'single' ? (
+                      (() => {
+                        const currentIndex = Math.max(
+                          0,
+                          filteredPages.findIndex((p) => p.pageNumber === focusedPageNumber)
+                        );
+                        const page = filteredPages[currentIndex] || filteredPages[0];
+                        const prevPage = currentIndex > 0 ? filteredPages[currentIndex - 1] : null;
+                        const nextPage =
+                          currentIndex < filteredPages.length - 1
+                            ? filteredPages[currentIndex + 1]
+                            : null;
+
+                        return (
+                          <article
+                            id={`pkb-page-${page.pageNumber}`}
+                            className="overflow-hidden rounded-xl border border-slate-200 bg-white"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-50/80 px-6 py-4">
+                              <div className="flex flex-wrap items-center gap-2 text-xs">
+                                <span className="font-mono font-bold text-blue-900 tabular-nums">
+                                  Halaman {page.pageNumber}
+                                </span>
+                                {page.bookPageRange && (
+                                  <>
+                                    <span aria-hidden="true" className="text-slate-300">·</span>
+                                    <span className="font-medium text-slate-700">{page.bookPageRange}</span>
+                                  </>
+                                )}
+                                {page.sectionLabel && (
+                                  <>
+                                    <span aria-hidden="true" className="text-slate-300">·</span>
+                                    <span className="text-slate-500">{page.sectionLabel}</span>
+                                  </>
+                                )}
+                              </div>
+
+                              <div className="flex items-center gap-2">
+                                <button
+                                  type="button"
+                                  disabled={!prevPage}
+                                  onClick={() => prevPage && setFocusedPageNumber(prevPage.pageNumber)}
+                                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+                                >
+                                  <ChevronLeft className="h-3.5 w-3.5" />
+                                  Sebelumnya
+                                </button>
+                                <span className="font-mono text-xs text-slate-500 tabular-nums">
+                                  {page.pageNumber} / {activePeriodPages.length}
+                                </span>
+                                <button
+                                  type="button"
+                                  disabled={!nextPage}
+                                  onClick={() => nextPage && setFocusedPageNumber(nextPage.pageNumber)}
+                                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+                                >
+                                  Berikutnya
+                                  <ChevronRight className="h-3.5 w-3.5" />
+                                </button>
+                              </div>
+                            </div>
+
+                            <div className="p-6 sm:p-8">
+                              <h3 className="text-xl font-bold text-slate-900 [text-wrap:balance]">
+                                {page.title}
+                              </h3>
+                              <div className="mt-5 max-w-4xl whitespace-pre-line text-sm leading-7 text-slate-700">
+                                {page.content}
+                              </div>
+                            </div>
+                          </article>
+                        );
+                      })()
+                    ) : (
+                      <div className="space-y-6">
+                        {filteredPages.map((page) => (
+                          <article
+                            key={page.pageNumber}
+                            id={`pkb-page-${page.pageNumber}`}
+                            className="scroll-mt-24 overflow-hidden rounded-xl border border-slate-200 bg-white"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50/75 px-6 py-3.5 text-xs">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="font-mono font-bold text-blue-900 tabular-nums">
+                                  Halaman {page.pageNumber}
+                                </span>
+                                {page.bookPageRange && (
+                                  <>
+                                    <span aria-hidden="true" className="text-slate-300">·</span>
+                                    <span className="font-semibold text-slate-700">
+                                      {page.bookPageRange}
+                                    </span>
+                                  </>
+                                )}
+                                {page.sectionLabel && (
+                                  <>
+                                    <span aria-hidden="true" className="text-slate-300">·</span>
+                                    <span className="text-slate-500">{page.sectionLabel}</span>
+                                  </>
+                                )}
+                              </div>
+                              <span className="font-mono text-slate-500 tabular-nums">
+                                Halaman {page.pageNumber} dari {activePeriodPages.length}
+                              </span>
+                            </div>
+
+                            <div className="p-6 sm:p-8">
+                              <h3 className="text-lg font-bold leading-snug text-slate-900 sm:text-xl [text-wrap:balance]">
+                                {page.title}
+                              </h3>
+                              <div className="mt-4 max-w-4xl whitespace-pre-line text-sm leading-7 text-slate-700">
+                                {page.content}
+                              </div>
+                            </div>
+                          </article>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ) : filteredClauses.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-slate-300 bg-white p-12 text-center">
+                    <p className="text-sm font-semibold text-slate-700">
+                      Tidak ada pasal PKB yang cocok pada periode {activePeriod.periodLabel}.
+                    </p>
+                    <p className="mt-1 text-xs text-slate-500">
+                      Coba ubah kata kunci pencarian atau pilih topik ketenagakerjaan lainnya.
+                    </p>
+                    {hasLaborFilters && (
+                      <button
+                        type="button"
+                        onClick={resetLaborFilters}
+                        className="mt-4 inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                      >
+                        <RotateCcw className="h-3.5 w-3.5" />
+                        Tampilkan Semua Pasal
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
+                    {filteredClauses.map((clause) => (
+                      <article
+                        key={clause.id}
+                        className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-7"
+                      >
+                        <div>
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                            <div className="flex items-center gap-2 font-semibold text-blue-900">
+                              {renderTopicIcon(clause.topic)}
+                              <span className="font-mono">{clause.code}</span>
+                              <span aria-hidden="true" className="text-slate-300">·</span>
+                              <span className="text-slate-600">{clause.topic}</span>
+                            </div>
+
+                            {clause.changeType !== 'Tetap' && (
+                              <span
+                                className={`font-semibold ${
+                                  clause.changeType === 'Baru' ? 'text-blue-900' : 'text-emerald-700'
+                                }`}
+                              >
+                                {clause.changeType}
+                              </span>
+                            )}
+                          </div>
+
+                          <h3 className="mt-2.5 text-xl font-bold leading-snug text-slate-900">
+                            {clause.title}
+                          </h3>
+                          <p className="mt-3 text-sm leading-relaxed text-slate-600">
+                            {clause.summary}
+                          </p>
+
+                          {clause.changeNote && (
+                            <div className="mt-4 rounded-lg border border-emerald-200/80 bg-emerald-50/50 px-3.5 py-2.5 text-xs leading-relaxed text-emerald-950">
+                              <span className="font-semibold">Perubahan: </span>
+                              {clause.changeNote}
+                            </div>
+                          )}
+                        </div>
+
+                        {clause.points.length > 0 && (
+                          <ul className="mt-5 space-y-2 border-t border-slate-100 pt-4 text-sm leading-relaxed text-slate-700">
+                            {clause.points.map((pt, idx) => (
+                              <li key={idx}>· {pt}</li>
+                            ))}
+                          </ul>
+                        )}
+                      </article>
+                    ))}
+                  </div>
+                )}
+
+                {/* Guidance Callout */}
+                <div className="flex flex-col justify-between gap-4 rounded-xl border border-slate-200 bg-white p-6 sm:flex-row sm:items-center">
+                  <div className="max-w-2xl">
+                    <h3 className="text-sm font-bold text-slate-900">
+                      Butuh Penjelasan Pasal di Unit Kerja Anda?
+                    </h3>
+                    <p className="mt-1 text-xs leading-relaxed text-slate-600">
+                      Anggota aktif dapat berkonsultasi langsung dengan Bidang Advokasi atau bertanya kepada Asisten AI internal portal terkait penerapan pasal PKB {activePeriod.periodLabel}.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => (currentUser && onOpenPortal ? onOpenPortal() : onOpenAuth?.())}
+                    className="inline-flex items-center gap-2 rounded-lg bg-slate-900 px-4 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-slate-800 whitespace-nowrap shrink-0 self-start sm:self-center"
+                  >
+                    <span>{currentUser ? 'Buka Portal Anggota' : 'Masuk Portal Anggota'}</span>
+                    <ArrowRight className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </motion.div>
+            ) : null}
+          </AnimatePresence>
         </div>
       )}
 
@@ -454,7 +1506,7 @@ export const NewsAndLaborPage: React.FC<NewsAndLaborPageProps> = ({
                 <div className="mt-8 border-t border-slate-200 pt-6">
                   <h3 className="inline-flex items-center gap-2 text-sm font-bold text-slate-900">
                     <Paperclip className="h-4 w-4 text-blue-900" />
-                    Dokumen & Lampiran Resmi ({selectedArticle.attachments.length})
+                    Dokumen &amp; Lampiran Resmi ({selectedArticle.attachments.length})
                   </h3>
                   <div className="mt-3 space-y-2.5">
                     {selectedArticle.attachments.map((att) => {

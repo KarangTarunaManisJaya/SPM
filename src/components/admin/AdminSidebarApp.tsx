@@ -90,7 +90,7 @@ const ADMIN_MENU: { id: AdminTab; label: string; icon: React.ComponentType<{ cla
   { id: 'voting', label: 'Manajemen Voting', icon: Vote },
   { id: 'kegiatan', label: 'Manajemen Kegiatan', icon: Calendar },
   { id: 'keuangan', label: 'Manajemen Keuangan', icon: Wallet },
-  { id: 'dokumen', label: 'Manajemen Dokumen', icon: FolderOpen },
+  { id: 'dokumen', label: 'Dokumen & PKB', icon: FolderOpen },
   { id: 'berita', label: 'Manajemen Berita', icon: Newspaper },
   { id: 'media', label: 'Galeri Media', icon: Images },
   { id: 'pengumuman', label: 'Manajemen Pengumuman', icon: Megaphone },
@@ -102,13 +102,18 @@ const ADMIN_MENU: { id: AdminTab; label: string; icon: React.ComponentType<{ cla
 
 const INDONESIAN_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
 
-function isVisibleMemberUser(u: PublicUser): boolean {
+function isOwnerAdminUser(u?: PublicUser | null): boolean {
+  if (!u) return false;
   return (
-    u.id !== 'usr-superadmin' &&
-    u.username?.toLowerCase() !== 'administrator' &&
-    u.memberId?.toUpperCase() !== 'SPM-ADM-0000' &&
-    u.email?.toLowerCase() !== 'administrator@spmfarmasi.or.id'
+    u.id === 'usr-superadmin' ||
+    u.username?.toLowerCase() === 'administrator' ||
+    u.memberId?.toUpperCase() === 'SPM-ADM-0000' ||
+    u.email?.toLowerCase() === 'administrator@spmfarmasi.or.id'
   );
+}
+
+function isVisibleMemberUser(u: PublicUser): boolean {
+  return !isOwnerAdminUser(u);
 }
 
 export type MemberGrowthRange = '3m' | '6m' | '1y' | 'all';
@@ -636,6 +641,17 @@ export const AdminSidebarApp: React.FC<AdminSidebarAppProps> = ({
     }
   }, [data?.settings?.monthlyMemberGrowthTarget, editingTarget]);
 
+  const canViewActivityLogs = isOwnerAdminUser(currentUser);
+  const visibleAdminMenu = canViewActivityLogs
+    ? ADMIN_MENU
+    : ADMIN_MENU.filter((item) => item.id !== 'log');
+
+  useEffect(() => {
+    if (!canViewActivityLogs && activeTab === 'log') {
+      setActiveTab('dashboard');
+    }
+  }, [activeTab, canViewActivityLogs]);
+
   useEffect(() => {
     if (!selectedGrowthPoint) return;
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -721,7 +737,7 @@ export const AdminSidebarApp: React.FC<AdminSidebarAppProps> = ({
   const visibleUserIds = new Set(visibleUsers.map((u) => u.id));
   const activeMemberDues = (data.dues || []).filter((d) => visibleUserIds.has(d.userId));
   const paidDuesCount = activeMemberDues.filter((d) => d.status === 'Lunas').length;
-  const activeMenuLabel = ADMIN_MENU.find((m) => m.id === activeTab)?.label || 'Dashboard Pengurus';
+  const activeMenuLabel = visibleAdminMenu.find((m) => m.id === activeTab)?.label || 'Dashboard Pengurus';
   const monthlyTarget =
     typeof data.settings.monthlyMemberGrowthTarget === 'number' && data.settings.monthlyMemberGrowthTarget > 0
       ? data.settings.monthlyMemberGrowthTarget
@@ -892,7 +908,7 @@ export const AdminSidebarApp: React.FC<AdminSidebarAppProps> = ({
         </div>
 
         <nav className="flex-1 space-y-0.5 overflow-y-auto p-3">
-          {ADMIN_MENU.map((item) => {
+          {visibleAdminMenu.map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
             return (
@@ -978,7 +994,7 @@ export const AdminSidebarApp: React.FC<AdminSidebarAppProps> = ({
         {mobileNavOpen && (
           <div className="border-b border-slate-200 bg-slate-900 p-4 text-white lg:hidden">
             <div className="grid grid-cols-2 gap-1.5">
-              {ADMIN_MENU.map((item) => (
+              {visibleAdminMenu.map((item) => (
                 <button
                   key={item.id}
                   type="button"
@@ -1940,7 +1956,9 @@ export const AdminSidebarApp: React.FC<AdminSidebarAppProps> = ({
                 onSwitchMode={(nextMode) => setActiveTab(nextMode)}
               />
             )}
-            {(activeTab === 'keuangan' || activeTab === 'pengaturan' || activeTab === 'log') && (
+            {(activeTab === 'keuangan' ||
+              activeTab === 'pengaturan' ||
+              (activeTab === 'log' && canViewActivityLogs)) && (
               <AdminFinanceSystem mode={activeTab} currentUser={currentUser} data={data} onRefresh={loadData} />
             )}
           </div>

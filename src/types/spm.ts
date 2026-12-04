@@ -22,6 +22,8 @@ export type PublicUser = Omit<UserAccount, 'password'>;
 
 export interface OrgOfficer {
   id: string;
+  userId?: string;
+  memberId?: string;
   name: string;
   position:
     | 'Ketua'
@@ -304,6 +306,57 @@ export interface UnionDocument {
   memberOnly: boolean;
 }
 
+export type PkbPeriodStatus = 'Berlaku' | 'Draf Perundingan' | 'Arsip';
+
+export type PkbClauseTopic =
+  | 'Upah & Lembur'
+  | 'K3 & CPOB'
+  | 'Cuti & Hak Normatif'
+  | 'Bipartit & Advokasi'
+  | 'Kesejahteraan & Shift';
+
+export type PkbClauseChangeType = 'Tetap' | 'Diperbarui' | 'Baru';
+
+export interface PkbClause {
+  id: string;
+  code: string;
+  topic: PkbClauseTopic;
+  title: string;
+  summary: string;
+  points: string[];
+  changeType: PkbClauseChangeType;
+  changeNote?: string;
+}
+
+export interface PkbDocumentPage {
+  pageNumber: number;
+  bookPageRange?: string;
+  title: string;
+  sectionLabel?: string;
+  content: string;
+}
+
+export interface PkbPeriod {
+  id: string;
+  periodLabel: string;
+  title: string;
+  startYear: number;
+  endYear: number;
+  status: PkbPeriodStatus;
+  registrationNumber?: string;
+  effectiveDate?: string;
+  summary: string;
+  highlightChanges: string[];
+  linkedDocumentId?: string;
+  attachmentUrl?: string;
+  attachmentName?: string;
+  memberOnlyDocument?: boolean;
+  clauses: PkbClause[];
+  pages?: PkbDocumentPage[];
+  orderIndex: number;
+  updatedAt: string;
+}
+
 export interface DuesRecord {
   id: string;
   userId: string;
@@ -428,6 +481,7 @@ export interface SpmDatabase {
   polls: Poll[];
   forumThreads: ForumThread[];
   documents: UnionDocument[];
+  pkbPeriods: PkbPeriod[];
   mediaAssets: MediaAsset[];
   dues: DuesRecord[];
   financeEntries: FinanceEntry[];

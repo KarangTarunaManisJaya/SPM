@@ -373,6 +373,60 @@ function executeSearchUnionKnowledge(db: SpmDatabase, rawQuery: string) {
       nominal: f.amount,
     }));
 
+  const matchedPkbPeriods = [...(db.pkbPeriods || [])]
+    .sort((a, b) => b.startYear - a.startYear || a.orderIndex - b.orderIndex)
+    .slice(0, 4)
+    .map((period) => {
+      const scoredClauses = (period.clauses || [])
+        .map((c) => ({
+          c,
+          score: scoreTextMatch(
+            `${period.periodLabel} ${period.title} ${c.code} ${c.topic} ${c.title} ${c.summary} ${c.points.join(' ')} ${c.changeNote || ''}`,
+            tokens
+          ),
+        }))
+        .sort((a, b) => b.score - a.score)
+        .slice(0, 4)
+        .map(({ c }) => ({
+          pasal: c.code,
+          topik: c.topic,
+          judul: c.title,
+          statusPerubahan: c.changeType,
+          catatanPerubahan: c.changeNote || undefined,
+          ringkasan: c.summary,
+          poin: c.points,
+        }));
+
+      const matchedPages = (period.pages || [])
+        .map((pg) => ({
+          pg,
+          score: scoreTextMatch(
+            `${pg.title} ${pg.sectionLabel || ''} ${pg.bookPageRange || ''} ${pg.content}`,
+            tokens
+          ),
+        }))
+        .filter(({ score }) => score > 0)
+        .sort((a, b) => b.score - a.score)
+        .slice(0, 3)
+        .map(({ pg }) => ({
+          halamanPdf: pg.pageNumber,
+          halamanBuku: pg.bookPageRange || '-',
+          judul: pg.title,
+          kutipanIsi: pg.content.slice(0, 900),
+        }));
+
+      return {
+        periode: period.periodLabel,
+        status: period.status,
+        berlakuSejak: period.effectiveDate || '-',
+        nomorPencatatan: period.registrationNumber || '-',
+        ringkasan: period.summary,
+        sorotanPerubahan: period.highlightChanges || [],
+        pasalTerkait: scoredClauses,
+        ...(matchedPages.length > 0 ? { halamanNaskahTerkait: matchedPages } : {}),
+      };
+    });
+
   return {
     aturanOrganisasi: {
       iuranBulanan: db.settings.monthlyDuesAmount,
@@ -381,6 +435,7 @@ function executeSearchUnionKnowledge(db: SpmDatabase, rawQuery: string) {
       alurPengaduanAdvokasi:
         'Untuk perselisihan upah, lembur, mutasi, K3, atau SP, anggota dapat membuka tiket di menu Aspirasi & Pengaduan (kerahasiaan dijamin Bidang Advokasi) dengan menyertakan kronologi serta bukti pendukung.',
     },
+    periodePkb: matchedPkbPeriods,
     dokumenTerkait: matchedDocs,
     beritaDanRegulasi: matchedNews,
     pengumumanAktif: activeAnnouncements,

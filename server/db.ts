@@ -3,7 +3,29 @@ import fs from 'fs';
 import path from 'path';
 import { createClient, type Client, type InStatement } from '@libsql/client';
 import { MediaAsset, SpmDatabase, UserAccount, PublicUser, LoginLog } from '../src/types/spm.js';
-import { createSeedDatabase } from './seedData.js';
+import { createInitialPkbPeriods, createSeedDatabase } from './seedData.js';
+import {
+  PKB_2026_CLAUSES,
+  PKB_2026_EFFECTIVE_DATE,
+  PKB_2026_HIGHLIGHTS,
+  PKB_2026_PAGES,
+  PKB_2026_PDF_NAME,
+  PKB_2026_PDF_URL,
+  PKB_2026_REGISTRATION_NUMBER,
+  PKB_2026_SUMMARY,
+  PKB_2026_TITLE,
+} from '../src/data/pkb2026Pages.js';
+import {
+  PKB_2024_CLAUSES,
+  PKB_2024_EFFECTIVE_DATE,
+  PKB_2024_HIGHLIGHTS,
+  PKB_2024_PAGES,
+  PKB_2024_PDF_NAME,
+  PKB_2024_PDF_URL,
+  PKB_2024_REGISTRATION_NUMBER,
+  PKB_2024_SUMMARY,
+  PKB_2024_TITLE,
+} from '../src/data/pkb2024Pages.js';
 
 const DATA_DIR = process.env.VERCEL
   ? path.join('/tmp', 'spm-data')
@@ -26,6 +48,7 @@ const COLLECTION_TABLES: ReadonlyArray<{ key: CollectionKey; table: string }> = 
   { key: 'polls', table: 'spm_polls' },
   { key: 'forumThreads', table: 'spm_forum_threads' },
   { key: 'documents', table: 'spm_documents' },
+  { key: 'pkbPeriods', table: 'spm_pkb_periods' },
   { key: 'mediaAssets', table: 'spm_media_assets' },
   { key: 'dues', table: 'spm_dues' },
   { key: 'financeEntries', table: 'spm_finance_entries' },
@@ -310,6 +333,125 @@ function normalizeDatabase(db: SpmDatabase): boolean {
   if (!Array.isArray(db.officers)) {
     db.officers = [];
     dirty = true;
+  } else {
+    const isVisibleMember = (u: UserAccount): boolean =>
+      u.id !== 'usr-superadmin' &&
+      u.username?.toLowerCase() !== 'administrator' &&
+      u.memberId?.toUpperCase() !== 'SPM-ADM-0000' &&
+      u.email?.toLowerCase() !== 'administrator@spmfarmasi.or.id';
+
+    const usedMemberNums = new Set<number>();
+    const usedNiks = new Set<string>();
+    const usedEmails = new Set<string>();
+    for (const u of db.users) {
+      const m = /^SPM-FRM-(\d+)$/i.exec(u.memberId || '');
+      if (m) usedMemberNums.add(Number(m[1]));
+      if (u.nik) usedNiks.add(u.nik.toLowerCase());
+      if (u.email) usedEmails.add(u.email.toLowerCase());
+    }
+    let nextSeq = 601;
+    while (usedMemberNums.has(nextSeq)) nextSeq += 1;
+
+    for (const off of db.officers) {
+      const visibleUsers = db.users.filter(isVisibleMember);
+      let linkedUser =
+        (off.userId ? visibleUsers.find((u) => u.id === off.userId) : undefined) ||
+        (off.memberId
+          ? visibleUsers.find((u) => u.memberId.toLowerCase() === off.memberId!.toLowerCase())
+          : undefined) ||
+        (off.name
+          ? visibleUsers.find((u) => u.name.trim().toLowerCase() === off.name.trim().toLowerCase())
+          : undefined) ||
+        (off.email
+          ? visibleUsers.find((u) => u.email.trim().toLowerCase() === off.email.trim().toLowerCase())
+          : undefined);
+
+      if (!linkedUser) {
+        while (usedMemberNums.has(nextSeq)) nextSeq += 1;
+        const memberId = `SPM-FRM-${String(nextSeq).padStart(4, '0')}`;
+        usedMemberNums.add(nextSeq);
+
+        let nikSeed = 10090000 + nextSeq;
+        while (usedNiks.has(String(nikSeed))) nikSeed += 1;
+        const nik = String(nikSeed);
+        usedNiks.add(nik);
+
+        const baseWords = (off.name || 'pengurus')
+          .toLowerCase()
+          .replace(/^(h\.|hj\.|dr\.|drs\.|ir\.|apt\.)\s+/i, '')
+          .replace(/[^a-z0-9\s._-]/g, ' ')
+          .trim()
+          .split(/\s+/)
+          .filter(Boolean);
+        const slugBase =
+          (baseWords.slice(0, 2).join('.') || 'pengurus').replace(/[^a-z0-9._-]/g, '').slice(0, 24) ||
+          'pengurus';
+        let username = slugBase === 'administrator' ? 'pengurus.spm' : slugBase;
+        let uSuffix = 2;
+        while (username === 'administrator' || takenUsernames.has(username.toLowerCase())) {
+          username = `${slugBase}${uSuffix}`;
+          uSuffix += 1;
+        }
+        takenUsernames.add(username.toLowerCase());
+
+        let email = (off.email || '').trim();
+        if (!email || usedEmails.has(email.toLowerCase())) {
+          email = `${username}@spmfarmasi.or.id`;
+          let eSuffix = 2;
+          while (usedEmails.has(email.toLowerCase())) {
+            email = `${username}${eSuffix}@spmfarmasi.or.id`;
+            eSuffix += 1;
+          }
+        }
+        usedEmails.add(email.toLowerCase());
+
+        const fallbackDeptId =
+          off.departmentId && Array.isArray(db.departments) && db.departments.some((d) => d.id === off.departmentId)
+            ? off.departmentId
+            : (Array.isArray(db.departments) && db.departments[0]?.id) || 'dept-1';
+
+        linkedUser = {
+          id: `usr-off-${off.id.replace(/[^a-zA-Z0-9_-]/g, '')}`,
+          memberId,
+          nik,
+          username,
+          name: (off.name || username).trim(),
+          email,
+          password: hashPassword(crypto.randomBytes(16).toString('hex')),
+          role: off.isCurrent ? 'pengurus' : 'anggota',
+          departmentId: fallbackDeptId,
+          positionTitle: off.position || 'Pengurus',
+          shift: 'Non-Shift (Office)',
+          phone: '-',
+          joinDate: todayIso(),
+          status: off.isCurrent ? 'aktif' : 'nonaktif',
+          ...(off.photoUrl ? { avatarUrl: off.photoUrl } : {}),
+        };
+        db.users.push(linkedUser);
+        dirty = true;
+      }
+
+      if (off.userId !== linkedUser.id) {
+        off.userId = linkedUser.id;
+        dirty = true;
+      }
+      if (off.memberId !== linkedUser.memberId) {
+        off.memberId = linkedUser.memberId;
+        dirty = true;
+      }
+      if (off.name !== linkedUser.name) {
+        off.name = linkedUser.name;
+        dirty = true;
+      }
+      if (!off.departmentId && linkedUser.departmentId) {
+        off.departmentId = linkedUser.departmentId;
+        dirty = true;
+      }
+      if (!off.photoUrl && linkedUser.avatarUrl) {
+        off.photoUrl = linkedUser.avatarUrl;
+        dirty = true;
+      }
+    }
   }
 
   if (!Array.isArray(db.departments)) {
@@ -390,6 +532,191 @@ function normalizeDatabase(db: SpmDatabase): boolean {
   if (!Array.isArray(db.documents)) {
     db.documents = [];
     dirty = true;
+  } else {
+    const doc5Idx = db.documents.findIndex((d) => d.id === 'doc-5');
+    if (doc5Idx === -1) {
+      db.documents.push({
+        id: 'doc-5',
+        title: PKB_2026_TITLE,
+        category: 'PKB',
+        version: 'Edisi Resmi 2026–2028',
+        documentNumber: PKB_2026_REGISTRATION_NUMBER,
+        effectiveDate: PKB_2026_EFFECTIVE_DATE,
+        issuer: 'PT. Nulab Pharmaceutical Indonesia & SPM PT. Nulab Pharmaceutical Indonesia',
+        status: 'Berlaku',
+        tags: ['PKB 2026–2028', 'PT. Nulab Pharmaceutical Indonesia', 'Kemnaker 260701024', '62 Pasal'],
+        attachmentUrl: PKB_2026_PDF_URL,
+        attachmentName: PKB_2026_PDF_NAME,
+        updatedAt: PKB_2026_EFFECTIVE_DATE,
+        fileSize: '4.9 MB',
+        summary: PKB_2026_SUMMARY,
+        contentPreview:
+          'PASAL 62 MASA BERLAKU — Perjanjian Kerja Bersama ini berlaku untuk jangka waktu 2 (dua) tahun (18 Juli 2026 s.d. 17 Juli 2028), ditandatangani bersama di Jakarta pada 27 Mei 2026 dan terdaftar pada Kementerian Ketenagakerjaan RI Nomor KEP. 4/HI.00.01/00.0000.260701024/P-1/VII/2026.',
+        memberOnly: false,
+      });
+      dirty = true;
+    } else if (
+      !db.documents[doc5Idx].attachmentUrl ||
+      db.documents[doc5Idx].attachmentUrl !== PKB_2026_PDF_URL ||
+      (!db.documents[doc5Idx].memberOnly &&
+        (!db.documents[doc5Idx].updatedAt ||
+          db.documents[doc5Idx].updatedAt <= PKB_2026_EFFECTIVE_DATE))
+    ) {
+      db.documents[doc5Idx] = {
+        ...db.documents[doc5Idx],
+        title: PKB_2026_TITLE,
+        version: 'Edisi Resmi 2026–2028',
+        documentNumber: PKB_2026_REGISTRATION_NUMBER,
+        effectiveDate: PKB_2026_EFFECTIVE_DATE,
+        issuer: 'PT. Nulab Pharmaceutical Indonesia & SPM PT. Nulab Pharmaceutical Indonesia',
+        status: 'Berlaku',
+        attachmentUrl: PKB_2026_PDF_URL,
+        attachmentName: PKB_2026_PDF_NAME,
+        fileSize: '4.9 MB',
+        summary: PKB_2026_SUMMARY,
+        memberOnly: true,
+        updatedAt: PKB_2026_EFFECTIVE_DATE,
+      };
+      dirty = true;
+    }
+
+    const doc2Idx = db.documents.findIndex((d) => d.id === 'doc-2');
+    if (doc2Idx === -1) {
+      db.documents.push({
+        id: 'doc-2',
+        title: PKB_2024_TITLE,
+        category: 'PKB',
+        version: 'Edisi Resmi 2024–2026',
+        documentNumber: PKB_2024_REGISTRATION_NUMBER,
+        effectiveDate: PKB_2024_EFFECTIVE_DATE,
+        issuer: 'PT. Nulab Pharmaceutical Indonesia & SPM PT. Nulab Pharmaceutical Indonesia',
+        status: 'Arsip',
+        tags: ['PKB 2024–2026', 'PT. Nulab Pharmaceutical Indonesia', 'Kemnaker 240703006', '62 Pasal'],
+        attachmentUrl: PKB_2024_PDF_URL,
+        attachmentName: PKB_2024_PDF_NAME,
+        updatedAt: PKB_2024_EFFECTIVE_DATE,
+        fileSize: '4.8 MB',
+        summary: PKB_2024_SUMMARY,
+        contentPreview:
+          'PASAL 62 MASA BERLAKU — Perjanjian Kerja Bersama ini berlaku untuk jangka waktu 2 (dua) tahun (18 Juli 2024 s.d. 17 Juli 2026), ditandatangani bersama di Jakarta pada 27 Mei 2024 dan terdaftar pada Kementerian Ketenagakerjaan RI Nomor KEP. 4/HI.00.01/00.0000.240703006/B/VIII/2024.',
+        memberOnly: true,
+      });
+      dirty = true;
+    } else if (
+      !db.documents[doc2Idx].attachmentUrl ||
+      db.documents[doc2Idx].attachmentUrl !== PKB_2024_PDF_URL ||
+      (!db.documents[doc2Idx].memberOnly &&
+        (!db.documents[doc2Idx].updatedAt ||
+          db.documents[doc2Idx].updatedAt <= '2024-09-01'))
+    ) {
+      db.documents[doc2Idx] = {
+        ...db.documents[doc2Idx],
+        title: PKB_2024_TITLE,
+        version: 'Edisi Resmi 2024–2026',
+        documentNumber: PKB_2024_REGISTRATION_NUMBER,
+        effectiveDate: PKB_2024_EFFECTIVE_DATE,
+        issuer: 'PT. Nulab Pharmaceutical Indonesia & SPM PT. Nulab Pharmaceutical Indonesia',
+        status: 'Arsip',
+        tags: ['PKB 2024–2026', 'PT. Nulab Pharmaceutical Indonesia', 'Kemnaker 240703006', '62 Pasal'],
+        attachmentUrl: PKB_2024_PDF_URL,
+        attachmentName: PKB_2024_PDF_NAME,
+        fileSize: '4.8 MB',
+        summary: PKB_2024_SUMMARY,
+        contentPreview:
+          'PASAL 62 MASA BERLAKU — Perjanjian Kerja Bersama ini berlaku untuk jangka waktu 2 (dua) tahun (18 Juli 2024 s.d. 17 Juli 2026), ditandatangani bersama di Jakarta pada 27 Mei 2024 dan terdaftar pada Kementerian Ketenagakerjaan RI Nomor KEP. 4/HI.00.01/00.0000.240703006/B/VIII/2024.',
+        memberOnly: true,
+        updatedAt: PKB_2024_EFFECTIVE_DATE,
+      };
+      dirty = true;
+    }
+  }
+
+  if (!Array.isArray(db.pkbPeriods) || db.pkbPeriods.length === 0) {
+    db.pkbPeriods = createInitialPkbPeriods();
+    dirty = true;
+  } else {
+    const pkb2026 = db.pkbPeriods.find((p) => p.id === 'pkb-2026-2028');
+    if (pkb2026) {
+      if (
+        !pkb2026.attachmentUrl ||
+        pkb2026.attachmentUrl.startsWith('data:text/plain') ||
+        pkb2026.attachmentUrl !== PKB_2026_PDF_URL
+      ) {
+        pkb2026.attachmentUrl = PKB_2026_PDF_URL;
+        pkb2026.attachmentName = PKB_2026_PDF_NAME;
+        pkb2026.memberOnlyDocument = true;
+        pkb2026.linkedDocumentId = 'doc-5';
+        dirty = true;
+      }
+      if (
+        !pkb2026.memberOnlyDocument &&
+        (!pkb2026.updatedAt || pkb2026.updatedAt <= PKB_2026_EFFECTIVE_DATE)
+      ) {
+        pkb2026.memberOnlyDocument = true;
+        dirty = true;
+      }
+      if (
+        !Array.isArray(pkb2026.pages) ||
+        pkb2026.pages.length < PKB_2026_PAGES.length
+      ) {
+        pkb2026.pages = PKB_2026_PAGES;
+        dirty = true;
+      }
+      if (pkb2026.registrationNumber === 'KEP.412/HIJ/PKB/DISNAKER/2026') {
+        pkb2026.title = PKB_2026_TITLE;
+        pkb2026.registrationNumber = PKB_2026_REGISTRATION_NUMBER;
+        pkb2026.effectiveDate = PKB_2026_EFFECTIVE_DATE;
+        pkb2026.summary = PKB_2026_SUMMARY;
+        pkb2026.highlightChanges = PKB_2026_HIGHLIGHTS;
+        pkb2026.clauses = PKB_2026_CLAUSES;
+        pkb2026.memberOnlyDocument = true;
+        pkb2026.updatedAt = PKB_2026_EFFECTIVE_DATE;
+        dirty = true;
+      }
+    }
+
+    const pkb2024 = db.pkbPeriods.find((p) => p.id === 'pkb-2024-2026');
+    if (pkb2024) {
+      if (
+        !pkb2024.attachmentUrl ||
+        pkb2024.attachmentUrl.startsWith('data:text/plain') ||
+        pkb2024.attachmentUrl !== PKB_2024_PDF_URL
+      ) {
+        pkb2024.attachmentUrl = PKB_2024_PDF_URL;
+        pkb2024.attachmentName = PKB_2024_PDF_NAME;
+        pkb2024.memberOnlyDocument = true;
+        pkb2024.linkedDocumentId = 'doc-2';
+        dirty = true;
+      }
+      if (
+        !pkb2024.memberOnlyDocument &&
+        (!pkb2024.updatedAt || pkb2024.updatedAt <= '2024-09-01')
+      ) {
+        pkb2024.memberOnlyDocument = true;
+        dirty = true;
+      }
+      if (
+        !Array.isArray(pkb2024.pages) ||
+        pkb2024.pages.length < PKB_2024_PAGES.length
+      ) {
+        pkb2024.pages = PKB_2024_PAGES;
+        dirty = true;
+      }
+      if (
+        pkb2024.registrationNumber === 'KEP.188/HIJ/PKB/DISNAKER/2024' ||
+        pkb2024.title === 'Perjanjian Kerja Bersama (PKB) Periode 2024–2026'
+      ) {
+        pkb2024.title = PKB_2024_TITLE;
+        pkb2024.registrationNumber = PKB_2024_REGISTRATION_NUMBER;
+        pkb2024.effectiveDate = PKB_2024_EFFECTIVE_DATE;
+        pkb2024.summary = PKB_2024_SUMMARY;
+        pkb2024.highlightChanges = PKB_2024_HIGHLIGHTS;
+        pkb2024.clauses = PKB_2024_CLAUSES;
+        pkb2024.memberOnlyDocument = true;
+        pkb2024.updatedAt = PKB_2024_EFFECTIVE_DATE;
+        dirty = true;
+      }
+    }
   }
 
   if (!Array.isArray(db.dues)) {

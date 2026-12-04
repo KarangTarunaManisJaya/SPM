@@ -1694,6 +1694,23 @@ export const AdminFinanceSystem: React.FC<AdminFinanceSystemProps> = ({
   }
 
   // LOG AKTIVITAS & LOG LOGIN USER
+  const isOwnerAdmin =
+    currentUser.id === 'usr-superadmin' ||
+    currentUser.username?.toLowerCase() === 'administrator' ||
+    currentUser.memberId?.toUpperCase() === 'SPM-ADM-0000' ||
+    currentUser.email?.toLowerCase() === 'administrator@spmfarmasi.or.id';
+
+  if (!isOwnerAdmin) {
+    return (
+      <div className="rounded-xl border border-slate-200 bg-white p-8 text-center">
+        <p className="text-sm font-semibold text-slate-800">Akses Log Aktivitas Dibatasi</p>
+        <p className="mt-1 text-xs text-slate-500">
+          Halaman log aktivitas dan riwayat login hanya tersedia untuk akun pemilik sistem.
+        </p>
+      </div>
+    );
+  }
+
   const loginLogs = data.loginLogs || [];
   const q = loginSearch.trim().toLowerCase();
   const filteredLoginLogs = loginLogs.filter((l) => {

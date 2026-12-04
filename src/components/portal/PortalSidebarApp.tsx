@@ -122,6 +122,7 @@ const PORTAL_REALTIME_SCOPES = [
   'forumThreads',
   'events',
   'documents',
+  'pkbPeriods',
   'dues',
   'notifications',
 ] as const;

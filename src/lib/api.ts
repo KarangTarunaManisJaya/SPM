@@ -20,6 +20,9 @@ import {
   NewsCategory,
   NotificationItem,
   OrgOfficer,
+  PkbClause,
+  PkbPeriod,
+  PkbPeriodStatus,
   Poll,
   PollCategory,
   PublicUser,
@@ -150,6 +153,7 @@ export interface PublicOverviewResponse {
     authorName: string;
   }[];
   publicDocuments: UnionDocument[];
+  pkbPeriods?: PkbPeriod[];
 }
 
 export interface PortalWorkspaceResponse {
@@ -165,6 +169,7 @@ export interface PortalWorkspaceResponse {
   forumThreads: ForumThread[];
   events: UnionEvent[];
   documents: UnionDocument[];
+  pkbPeriods?: PkbPeriod[];
   myDues: DuesRecord[];
   notifications: NotificationItem[];
 }
@@ -179,6 +184,7 @@ export interface AdminOverviewResponse {
   polls: Poll[];
   events: UnionEvent[];
   documents: UnionDocument[];
+  pkbPeriods?: PkbPeriod[];
   mediaAssets: MediaAsset[];
   news: NewsArticle[];
   announcements: Announcement[];
@@ -757,6 +763,57 @@ export const api = {
 
   adminDeleteDocument: (id: string) =>
     request<{ ok: boolean }>(`/api/admin/documents/${id}`, { method: 'DELETE' }),
+
+  adminCreatePkbPeriod: (payload: {
+    periodLabel: string;
+    title: string;
+    startYear: number;
+    endYear: number;
+    status: PkbPeriodStatus;
+    registrationNumber?: string;
+    effectiveDate?: string;
+    summary: string;
+    highlightChanges?: string[];
+    linkedDocumentId?: string;
+    attachmentUrl?: string;
+    attachmentName?: string;
+    memberOnlyDocument?: boolean;
+    clauses?: PkbClause[];
+    copyFromPeriodId?: string;
+    orderIndex?: number;
+  }) =>
+    request<{ pkbPeriod: PkbPeriod }>('/api/admin/pkb-periods', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  adminUpdatePkbPeriod: (
+    id: string,
+    payload: Partial<{
+      periodLabel: string;
+      title: string;
+      startYear: number;
+      endYear: number;
+      status: PkbPeriodStatus;
+      registrationNumber: string;
+      effectiveDate: string;
+      summary: string;
+      highlightChanges: string[];
+      linkedDocumentId: string;
+      attachmentUrl: string;
+      attachmentName: string;
+      memberOnlyDocument: boolean;
+      clauses: PkbClause[];
+      orderIndex: number;
+    }>
+  ) =>
+    request<{ pkbPeriod: PkbPeriod }>(`/api/admin/pkb-periods/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+
+  adminDeletePkbPeriod: (id: string) =>
+    request<{ ok: boolean }>(`/api/admin/pkb-periods/${id}`, { method: 'DELETE' }),
 
   adminUploadMedia: (
     items: Array<{
