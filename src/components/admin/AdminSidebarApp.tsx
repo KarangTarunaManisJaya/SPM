@@ -53,6 +53,7 @@ import { AdminMembersOrg } from './AdminMembersOrg';
 import { AdminAdvocacy } from './AdminAdvocacy';
 import { AdminContent } from './AdminContent';
 import { AdminFinanceSystem } from './AdminFinanceSystem';
+import { AdminReports } from './AdminReports';
 
 export type AdminTab =
   | 'dashboard'
@@ -1859,81 +1860,12 @@ export const AdminSidebarApp: React.FC<AdminSidebarAppProps> = ({
             )}
 
             {activeTab === 'laporan' && (
-              <div className="space-y-6">
-                <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-                  <div>
-                    <h1 className="text-xl font-bold text-slate-900">Laporan dan Statistik Organisasi</h1>
-                    <p className="text-sm text-slate-500">
-                      Rekapitulasi lengkap keanggotaan per 24 departemen, rasio penyelesaian kasus, dan ekspor CSV.
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={handleDownloadCsv}
-                    className="inline-flex items-center gap-2 rounded-lg bg-blue-900 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-950 self-start"
-                  >
-                    <Download className="h-4 w-4" />
-                    Unduh Laporan CSV Departemen
-                  </button>
-                </div>
-
-                <div className="grid grid-cols-1 gap-6 md:grid-cols-3">
-                  <div className="rounded-xl border border-slate-200 bg-white p-5">
-                    <p className="text-xs text-slate-500">Rasio Departemen Aktif</p>
-                    <p className="mt-1 font-mono text-2xl font-bold text-slate-900 tabular-nums">
-                      {activeDepts} / {data.departments.length}
-                    </p>
-                  </div>
-                  <div className="rounded-xl border border-slate-200 bg-white p-5">
-                    <p className="text-xs text-slate-500">Partisipasi E-Voting Terakhir</p>
-                    <p className="mt-1 font-mono text-2xl font-bold text-slate-900 tabular-nums">
-                      {data.polls[0]?.options.reduce((s, o) => s + o.votes, 0) || 0} Suara
-                    </p>
-                  </div>
-                  <div className="rounded-xl border border-slate-200 bg-white p-5">
-                    <p className="text-xs text-slate-500">Total Kegiatan Terpublikasi</p>
-                    <p className="mt-1 font-mono text-2xl font-bold text-slate-900 tabular-nums">
-                      {data.events.length} Agenda
-                    </p>
-                  </div>
-                </div>
-
-                <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
-                  <table className="w-full text-left text-sm">
-                    <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
-                      <tr>
-                        <th className="px-4 py-3">Kategori Unit</th>
-                        <th className="px-4 py-3 text-right">Jumlah Departemen</th>
-                        <th className="px-4 py-3 text-right">Total Anggota</th>
-                        <th className="px-4 py-3 text-right">Porsi (%)</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {Array.from(
-                        new Set([
-                          'Operasional & Produksi',
-                          'Kualitas & Riset',
-                          'Teknik & Logistik',
-                          'Korporat & Pendukung',
-                          ...data.departments.map((d) => d.category).filter(Boolean),
-                        ])
-                      ).map((cat) => {
-                        const grp = data.departments.filter((d) => d.category === cat && d.active);
-                        const sum = grp.reduce((s, d) => s + (memberStatsByDeptId.get(d.id)?.active ?? 0), 0);
-                        const pct = totalMembers > 0 ? ((sum / totalMembers) * 100).toFixed(1) : '0.0';
-                        return (
-                          <tr key={cat}>
-                            <td className="px-4 py-3 font-semibold text-slate-900">{cat}</td>
-                            <td className="px-4 py-3 text-right font-mono tabular-nums">{grp.length}</td>
-                            <td className="px-4 py-3 text-right font-mono font-semibold tabular-nums">{sum}</td>
-                            <td className="px-4 py-3 text-right font-mono text-blue-900 tabular-nums">{pct}%</td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
+              <AdminReports
+                data={data}
+                onDownloadDepartmentCsv={handleDownloadCsv}
+                onRefresh={() => loadData(false)}
+                onNavigateTab={(tab) => setActiveTab(tab)}
+              />
             )}
 
             {activeTab === 'departemen' && <AdminDepartments data={data} onRefresh={loadData} />}

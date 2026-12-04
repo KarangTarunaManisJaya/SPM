@@ -1,23 +1,32 @@
 import React, { useEffect, useState } from 'react';
 import {
+  Activity,
+  AlertTriangle,
   Building2,
   CheckCircle2,
+  Clock,
   Download,
   Edit3,
+  Eye,
+  Globe,
+  History,
   ImagePlus,
   Mail,
+  Monitor,
   RefreshCw,
   RotateCcw,
   Search,
   ShieldCheck,
+  Smartphone,
   Trash2,
   Upload,
+  UserCheck,
   Wallet,
   X,
 } from 'lucide-react';
 import { AdminOverviewResponse, api } from '../../lib/api';
 import { DEFAULT_BRAND_LOGO_URL, resolveBrandLogoUrl } from '../../lib/brandLogo';
-import { DuesRecord, FinanceEntry, PublicPageKey, PublicUser } from '../../types/spm';
+import { AuditLog, DuesRecord, FinanceEntry, LoginLog, PublicPageKey, PublicUser } from '../../types/spm';
 import { HeroSlideshowEditor } from './HeroSlideshowEditor';
 
 const FINANCE_INCOME_CATEGORIES = [
@@ -49,6 +58,84 @@ function sanitizeCsvCell(value: string | number): string {
   const raw = String(value ?? '');
   const safe = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
   return `"${safe.replace(/"/g, '""')}"`;
+}
+
+function splitTimestamp(ts: string): { date: string; time: string } {
+  const clean = String(ts || '').trim();
+  if (!clean) return { date: '-', time: '-' };
+  const parts = clean.split(/\s+/);
+  return {
+    date: parts[0] || clean,
+    time: parts[1] || '',
+  };
+}
+
+function parseUserAgentSummary(ua: string): {
+  browser: string;
+  os: string;
+  deviceType: 'Mobile' | 'Tablet' | 'Desktop' | 'CLI / Otomatis';
+} {
+  const raw = String(ua || '').trim();
+  const lower = raw.toLowerCase();
+
+  let deviceType: 'Mobile' | 'Tablet' | 'Desktop' | 'CLI / Otomatis' = 'Desktop';
+  if (!raw || lower.includes('curl') || lower.includes('node') || lower.includes('postman') || lower.includes('python')) {
+    deviceType = 'CLI / Otomatis';
+  } else if (/ipad|tablet/i.test(raw)) {
+    deviceType = 'Tablet';
+  } else if (/mobi|android|iphone|ipod/i.test(raw)) {
+    deviceType = 'Mobile';
+  }
+
+  let os = 'Tidak Diketahui';
+  if (lower.includes('windows nt 10')) os = 'Windows 10/11';
+  else if (lower.includes('windows')) os = 'Windows';
+  else if (lower.includes('android')) os = 'Android';
+  else if (lower.includes('iphone') || lower.includes('ipad') || lower.includes('ios')) os = 'iOS / iPadOS';
+  else if (lower.includes('mac os x') || lower.includes('macintosh')) os = 'macOS';
+  else if (lower.includes('linux')) os = 'Linux';
+  else if (lower.includes('curl') || lower.includes('node')) os = 'Server / CLI';
+
+  let browser = 'Lainnya';
+  if (lower.includes('edg/')) browser = 'Microsoft Edge';
+  else if (lower.includes('opr/') || lower.includes('opera')) browser = 'Opera';
+  else if (lower.includes('chrome/') && !lower.includes('edg/')) browser = 'Google Chrome';
+  else if (lower.includes('firefox/')) browser = 'Mozilla Firefox';
+  else if (lower.includes('safari/') && !lower.includes('chrome/')) browser = 'Safari';
+  else if (lower.includes('curl')) browser = 'cURL';
+  else if (lower.includes('node')) browser = 'Node.js Fetch';
+  else if (raw) browser = raw.slice(0, 28);
+
+  return { browser, os, deviceType };
+}
+
+function classifyAuditModule(action: string): { label: string; badgeClass: string } {
+  const a = String(action || '').toLowerCase();
+  if (a.includes('login') || a.includes('logout') || a.includes('sandi')) {
+    return { label: 'Autentikasi & Keamanan', badgeClass: 'border-indigo-200 bg-indigo-50 text-indigo-800' };
+  }
+  if (a.includes('anggota') || a.includes('registrasi') || a.includes('hak akses') || a.includes('profil')) {
+    return { label: 'Anggota & RBAC', badgeClass: 'border-blue-200 bg-blue-50 text-blue-900' };
+  }
+  if (a.includes('pengurus') || a.includes('departemen')) {
+    return { label: 'Struktur & Departemen', badgeClass: 'border-cyan-200 bg-cyan-50 text-cyan-800' };
+  }
+  if (a.includes('aspirasi') || a.includes('pengaduan') || a.includes('advokasi') || a.includes('konsultasi')) {
+    return { label: 'Advokasi & Aspirasi', badgeClass: 'border-amber-200 bg-amber-50 text-amber-800' };
+  }
+  if (a.includes('keuangan') || a.includes('kas') || a.includes('iuran')) {
+    return { label: 'Keuangan & Iuran', badgeClass: 'border-emerald-200 bg-emerald-50 text-emerald-800' };
+  }
+  if (a.includes('voting') || a.includes('kegiatan') || a.includes('agenda') || a.includes('suara')) {
+    return { label: 'E-Voting & Agenda', badgeClass: 'border-violet-200 bg-violet-50 text-violet-800' };
+  }
+  if (a.includes('berita') || a.includes('dokumen') || a.includes('pkb') || a.includes('media') || a.includes('pengumuman')) {
+    return { label: 'Konten, Berita & PKB', badgeClass: 'border-sky-200 bg-sky-50 text-sky-800' };
+  }
+  if (a.includes('pengaturan') || a.includes('sistem') || a.includes('laporan') || a.includes('kontak')) {
+    return { label: 'Sistem & Laporan', badgeClass: 'border-slate-300 bg-slate-100 text-slate-800' };
+  }
+  return { label: 'Aktivitas Umum', badgeClass: 'border-slate-200 bg-slate-50 text-slate-700' };
 }
 
 interface AdminFinanceSystemProps {
@@ -127,7 +214,16 @@ export const AdminFinanceSystem: React.FC<AdminFinanceSystemProps> = ({
   // Log view state
   const [logTab, setLogTab] = useState<'login' | 'audit'>('login');
   const [loginFilterStatus, setLoginFilterStatus] = useState<'Semua' | 'Berhasil' | 'Gagal'>('Semua');
+  const [loginFilterEvent, setLoginFilterEvent] = useState<'Semua' | 'Login' | 'Logout'>('Semua');
+  const [loginFilterRole, setLoginFilterRole] = useState<string>('Semua');
+  const [loginDateFilter, setLoginDateFilter] = useState('');
   const [loginSearch, setLoginSearch] = useState('');
+  const [auditSearch, setAuditSearch] = useState('');
+  const [auditFilterRole, setAuditFilterRole] = useState<string>('Semua');
+  const [auditFilterModule, setAuditFilterModule] = useState<string>('Semua');
+  const [auditDateFilter, setAuditDateFilter] = useState('');
+  const [selectedLoginLog, setSelectedLoginLog] = useState<LoginLog | null>(null);
+  const [selectedAuditLog, setSelectedAuditLog] = useState<AuditLog | null>(null);
 
   const [busy, setBusy] = useState(false);
   const [savedMsg, setSavedMsg] = useState('');
@@ -157,7 +253,21 @@ export const AdminFinanceSystem: React.FC<AdminFinanceSystemProps> = ({
     setConfirmDeleteFinId(null);
     setConfirmDeleteDuesId(null);
     setEditingFinId(null);
+    setSelectedLoginLog(null);
+    setSelectedAuditLog(null);
   }, [mode]);
+
+  useEffect(() => {
+    if (!selectedLoginLog && !selectedAuditLog) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setSelectedLoginLog(null);
+        setSelectedAuditLog(null);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [selectedLoginLog, selectedAuditLog]);
 
   const toggleGuestPage = (key: PublicPageKey) => {
     if (key === 'beranda') return;
@@ -1712,160 +1822,986 @@ export const AdminFinanceSystem: React.FC<AdminFinanceSystemProps> = ({
   }
 
   const loginLogs = data.loginLogs || [];
+  const auditLogs = data.auditLogs || [];
+  const todayDateStr = new Date().toISOString().slice(0, 10);
+
+  const userByIdMap = new Map(data.users.map((u) => [u.id, u]));
+  const userByNameMap = new Map(data.users.map((u) => [u.name.trim().toLowerCase(), u]));
+  const deptByIdMap = new Map(data.departments.map((d) => [d.id, d]));
+
+  const loginSuccessCount = loginLogs.filter((l) => l.status === 'Berhasil').length;
+  const loginFailCount = loginLogs.filter((l) => l.status === 'Gagal').length;
+  const loginOnlyCount = loginLogs.filter((l) => l.event === 'Login').length;
+  const logoutOnlyCount = loginLogs.filter((l) => l.event === 'Logout').length;
+  const uniqueLoggedInUsers = new Set(
+    loginLogs.filter((l) => l.status === 'Berhasil' && l.userId && l.userId !== 'unknown').map((l) => l.userId)
+  ).size;
+  const failedIpCount = new Set(
+    loginLogs.filter((l) => l.status === 'Gagal' && l.ipAddress).map((l) => l.ipAddress)
+  ).size;
+  const latestFailedLog = loginLogs.find((l) => l.status === 'Gagal');
+  const todayLoginCount = loginLogs.filter((l) => l.timestamp.startsWith(todayDateStr)).length;
+  const todayAuditCount = auditLogs.filter((l) => l.timestamp.startsWith(todayDateStr)).length;
+  const uniqueAuditActors = new Set(auditLogs.map((l) => l.actorName).filter(Boolean)).size;
+  const loginSuccessRate =
+    loginLogs.length > 0 ? ((loginSuccessCount / loginLogs.length) * 100).toFixed(1) : '0.0';
+
   const q = loginSearch.trim().toLowerCase();
   const filteredLoginLogs = loginLogs.filter((l) => {
     const matchStatus = loginFilterStatus === 'Semua' || l.status === loginFilterStatus;
+    const matchEvent = loginFilterEvent === 'Semua' || l.event === loginFilterEvent;
+    const matchRole = loginFilterRole === 'Semua' || l.role.toLowerCase() === loginFilterRole.toLowerCase();
+    const matchDate = !loginDateFilter || l.timestamp.startsWith(loginDateFilter);
+    const uaInfo = parseUserAgentSummary(l.userAgent);
+    const linkedUser = userByIdMap.get(l.userId);
+    const linkedDept = linkedUser ? deptByIdMap.get(linkedUser.departmentId) : undefined;
     const matchQuery =
       !q ||
       l.identifier.toLowerCase().includes(q) ||
       l.name.toLowerCase().includes(q) ||
       l.memberId.toLowerCase().includes(q) ||
       l.ipAddress.toLowerCase().includes(q) ||
-      l.reason.toLowerCase().includes(q);
-    return matchStatus && matchQuery;
+      l.reason.toLowerCase().includes(q) ||
+      l.userAgent.toLowerCase().includes(q) ||
+      uaInfo.browser.toLowerCase().includes(q) ||
+      uaInfo.os.toLowerCase().includes(q) ||
+      (linkedDept?.name || '').toLowerCase().includes(q);
+    return matchStatus && matchEvent && matchRole && matchDate && matchQuery;
   });
+
+  const auditModulesList = Array.from(
+    new Set(auditLogs.map((l) => classifyAuditModule(l.action).label))
+  ).sort((a, b) => a.localeCompare(b, 'id'));
+  const auditRolesList = Array.from(new Set(auditLogs.map((l) => l.actorRole).filter(Boolean)));
+
+  const aq = auditSearch.trim().toLowerCase();
+  const filteredAuditLogs = auditLogs.filter((l) => {
+    const mod = classifyAuditModule(l.action).label;
+    const matchRole =
+      auditFilterRole === 'Semua' || l.actorRole.toLowerCase() === auditFilterRole.toLowerCase();
+    const matchModule = auditFilterModule === 'Semua' || mod === auditFilterModule;
+    const matchDate = !auditDateFilter || l.timestamp.startsWith(auditDateFilter);
+    const matchQuery =
+      !aq ||
+      l.actorName.toLowerCase().includes(aq) ||
+      l.actorRole.toLowerCase().includes(aq) ||
+      l.action.toLowerCase().includes(aq) ||
+      l.target.toLowerCase().includes(aq) ||
+      l.timestamp.toLowerCase().includes(aq) ||
+      mod.toLowerCase().includes(aq);
+    return matchRole && matchModule && matchDate && matchQuery;
+  });
+
+  const hasLoginFilters =
+    loginFilterStatus !== 'Semua' ||
+    loginFilterEvent !== 'Semua' ||
+    loginFilterRole !== 'Semua' ||
+    loginDateFilter !== '' ||
+    loginSearch.trim() !== '';
+
+  const hasAuditFilters =
+    auditFilterRole !== 'Semua' ||
+    auditFilterModule !== 'Semua' ||
+    auditDateFilter !== '' ||
+    auditSearch.trim() !== '';
+
+  const handleExportLogsCsv = () => {
+    if (logTab === 'login') {
+      const headers = [
+        'ID Log',
+        'Waktu',
+        'Identitas Login',
+        'Nama Pengguna',
+        'No. KTA',
+        'Peran',
+        'Departemen',
+        'Aktivitas',
+        'Status',
+        'Keterangan',
+        'Alamat IP',
+        'Perangkat',
+        'OS',
+        'Browser',
+        'User-Agent Lengkap',
+      ];
+      const rows = filteredLoginLogs.map((l) => {
+        const ua = parseUserAgentSummary(l.userAgent);
+        const linkedUser = userByIdMap.get(l.userId);
+        const deptName = linkedUser ? deptByIdMap.get(linkedUser.departmentId)?.name || '-' : '-';
+        return [
+          sanitizeCsvCell(l.id),
+          sanitizeCsvCell(l.timestamp),
+          sanitizeCsvCell(l.identifier),
+          sanitizeCsvCell(l.name),
+          sanitizeCsvCell(l.memberId),
+          sanitizeCsvCell(l.role),
+          sanitizeCsvCell(deptName),
+          sanitizeCsvCell(l.event),
+          sanitizeCsvCell(l.status),
+          sanitizeCsvCell(l.reason),
+          sanitizeCsvCell(l.ipAddress),
+          sanitizeCsvCell(ua.deviceType),
+          sanitizeCsvCell(ua.os),
+          sanitizeCsvCell(ua.browser),
+          sanitizeCsvCell(l.userAgent),
+        ].join(',');
+      });
+      const csv = '\uFEFF' + [headers.map(sanitizeCsvCell).join(','), ...rows].join('\r\n');
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `log-login-spm-${todayDateStr}.csv`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+      return;
+    }
+
+    const headers = ['ID Audit', 'Waktu', 'Aktor', 'Peran Aktor', 'Modul', 'Aksi', 'Objek Target'];
+    const rows = filteredAuditLogs.map((l) =>
+      [
+        sanitizeCsvCell(l.id),
+        sanitizeCsvCell(l.timestamp),
+        sanitizeCsvCell(l.actorName),
+        sanitizeCsvCell(l.actorRole),
+        sanitizeCsvCell(classifyAuditModule(l.action).label),
+        sanitizeCsvCell(l.action),
+        sanitizeCsvCell(l.target),
+      ].join(',')
+    );
+    const csv = '\uFEFF' + [headers.map(sanitizeCsvCell).join(','), ...rows].join('\r\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `log-aktivitas-sistem-spm-${todayDateStr}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleRefreshLogs = async () => {
+    setBusy(true);
+    try {
+      await onRefresh();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const selectedLoginLinkedUser = selectedLoginLog ? userByIdMap.get(selectedLoginLog.userId) : undefined;
+  const selectedLoginLinkedDept = selectedLoginLinkedUser
+    ? deptByIdMap.get(selectedLoginLinkedUser.departmentId)
+    : undefined;
+  const selectedAuditLinkedUser = selectedAuditLog
+    ? userByNameMap.get(selectedAuditLog.actorName.trim().toLowerCase())
+    : undefined;
+  const selectedAuditLinkedDept = selectedAuditLinkedUser
+    ? deptByIdMap.get(selectedAuditLinkedUser.departmentId)
+    : undefined;
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+      <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-end">
         <div>
-          <h1 className="text-xl font-bold text-slate-900">Log Aktivitas & Riwayat Login User</h1>
+          <div className="inline-flex items-center gap-1.5 rounded-md border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-[11px] font-semibold text-blue-900">
+            <ShieldCheck className="h-3.5 w-3.5" />
+            Pemantauan Eksklusif Akun Utama
+          </div>
+          <h1 className="mt-1.5 text-xl font-bold text-slate-900">
+            Log Aktivitas &amp; Riwayat Login User (Detail Forensik)
+          </h1>
           <p className="text-sm text-slate-500">
-            Catatan lengkap seluruh percobaan login, logout, serta jejak audit perubahan data sistem SPM.
+            Rekaman rinci setiap sesi login, logout, percobaan gagal, alamat IP, informasi perangkat, serta jejak audit seluruh perubahan data sistem.
           </p>
         </div>
 
-        <div className="flex items-center gap-1 rounded-lg bg-slate-100 p-1 self-start">
+        <div className="flex flex-wrap items-center gap-2 self-start lg:self-auto">
           <button
             type="button"
-            onClick={() => setLogTab('login')}
-            className={`rounded-md px-3.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap ${
-              logTab === 'login' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
-            }`}
+            disabled={busy}
+            onClick={handleRefreshLogs}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60"
           >
-            Log Login User ({loginLogs.length})
+            <RefreshCw className={`h-3.5 w-3.5 ${busy ? 'animate-spin' : ''}`} />
+            Muat Ulang
           </button>
           <button
             type="button"
-            onClick={() => setLogTab('audit')}
-            className={`rounded-md px-3.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap ${
-              logTab === 'audit' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+            disabled={logTab === 'login' ? filteredLoginLogs.length === 0 : filteredAuditLogs.length === 0}
+            onClick={handleExportLogsCsv}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+          >
+            <Download className="h-3.5 w-3.5" />
+            Ekspor CSV ({logTab === 'login' ? filteredLoginLogs.length : filteredAuditLogs.length})
+          </button>
+          <div className="flex items-center gap-1 rounded-lg bg-slate-100 p-1">
+            <button
+              type="button"
+              onClick={() => setLogTab('login')}
+              className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+                logTab === 'login' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Log Login User ({loginLogs.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setLogTab('audit')}
+              className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+                logTab === 'audit' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Log Aktivitas Sistem ({auditLogs.length})
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Ringkasan Statistik Log */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="rounded-xl border border-slate-200 bg-white p-4">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-xs font-medium text-slate-500">Total Riwayat Sesi</p>
+            <History className="h-4 w-4 text-blue-900" />
+          </div>
+          <p className="mt-1.5 font-mono text-2xl font-bold text-slate-900 tabular-nums">
+            {loginLogs.length.toLocaleString('id-ID')}
+          </p>
+          <p className="mt-1 text-[11px] text-slate-500">
+            Login: <span className="font-semibold text-slate-700">{loginOnlyCount}</span> · Logout:{' '}
+            <span className="font-semibold text-slate-700">{logoutOnlyCount}</span> · Rasio Sukses{' '}
+            <span className="font-mono font-semibold text-emerald-700">{loginSuccessRate}%</span>
+          </p>
+        </div>
+
+        <div className="rounded-xl border border-slate-200 bg-white p-4">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-xs font-medium text-slate-500">Sesi Berhasil &amp; Akun Unik</p>
+            <UserCheck className="h-4 w-4 text-emerald-700" />
+          </div>
+          <p className="mt-1.5 font-mono text-2xl font-bold text-emerald-700 tabular-nums">
+            {loginSuccessCount.toLocaleString('id-ID')}
+          </p>
+          <p className="mt-1 text-[11px] text-slate-500">
+            {uniqueLoggedInUsers} akun unik · Hari ini:{' '}
+            <span className="font-mono font-semibold text-slate-700">{todayLoginCount}</span> catatan
+          </p>
+        </div>
+
+        <div
+          className={`rounded-xl border p-4 ${
+            loginFailCount > 0 ? 'border-amber-200 bg-amber-50/40' : 'border-slate-200 bg-white'
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-xs font-medium text-slate-600">Percobaan Login Gagal</p>
+            <AlertTriangle
+              className={`h-4 w-4 ${loginFailCount > 0 ? 'text-red-600' : 'text-slate-400'}`}
+            />
+          </div>
+          <p
+            className={`mt-1.5 font-mono text-2xl font-bold tabular-nums ${
+              loginFailCount > 0 ? 'text-red-700' : 'text-slate-900'
             }`}
           >
-            Log Aktivitas Sistem ({data.auditLogs.length})
-          </button>
+            {loginFailCount.toLocaleString('id-ID')}
+          </p>
+          <p className="mt-1 truncate text-[11px] text-slate-500">
+            {latestFailedLog
+              ? `${failedIpCount} IP · Terakhir: @${latestFailedLog.identifier} (${latestFailedLog.timestamp.slice(0, 16)})`
+              : 'Tidak ada percobaan login gagal tercatat'}
+          </p>
+        </div>
+
+        <div className="rounded-xl border border-slate-200 bg-white p-4">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-xs font-medium text-slate-500">Jejak Audit Sistem</p>
+            <Activity className="h-4 w-4 text-blue-900" />
+          </div>
+          <p className="mt-1.5 font-mono text-2xl font-bold text-slate-900 tabular-nums">
+            {auditLogs.length.toLocaleString('id-ID')}
+          </p>
+          <p className="mt-1 text-[11px] text-slate-500">
+            {uniqueAuditActors} aktor aktif · Hari ini:{' '}
+            <span className="font-mono font-semibold text-slate-700">{todayAuditCount}</span> aksi
+          </p>
         </div>
       </div>
 
       {logTab === 'login' ? (
         <div className="space-y-4">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex gap-1.5">
-              {(['Semua', 'Berhasil', 'Gagal'] as const).map((statusOpt) => (
+          <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(['Semua', 'Berhasil', 'Gagal'] as const).map((statusOpt) => {
+                  const countForStatus =
+                    statusOpt === 'Semua'
+                      ? loginLogs.length
+                      : statusOpt === 'Berhasil'
+                        ? loginSuccessCount
+                        : loginFailCount;
+                  return (
+                    <button
+                      key={statusOpt}
+                      type="button"
+                      onClick={() => setLoginFilterStatus(statusOpt)}
+                      className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                        loginFilterStatus === statusOpt
+                          ? 'border-blue-900 bg-blue-900 text-white'
+                          : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'
+                      }`}
+                    >
+                      {statusOpt} ({countForStatus})
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="flex items-center gap-2 text-xs text-slate-500">
+                <span>
+                  Menampilkan <strong className="text-slate-900">{filteredLoginLogs.length}</strong> dari{' '}
+                  {loginLogs.length} catatan
+                </span>
+                {hasLoginFilters && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLoginFilterStatus('Semua');
+                      setLoginFilterEvent('Semua');
+                      setLoginFilterRole('Semua');
+                      setLoginDateFilter('');
+                      setLoginSearch('');
+                    }}
+                    className="inline-flex items-center gap-1 rounded border border-slate-200 px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
+                  >
+                    <RotateCcw className="h-3 w-3" />
+                    Reset
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-12">
+              <div className="relative lg:col-span-5">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="text"
+                  value={loginSearch}
+                  onChange={(e) => setLoginSearch(e.target.value)}
+                  placeholder="Cari username, nama, No. KTA, departemen, IP, OS/browser..."
+                  className="w-full rounded-lg border border-slate-300 bg-white py-2 pl-8 pr-3 text-xs focus:border-blue-900 focus:outline-hidden"
+                />
+              </div>
+
+              <select
+                value={loginFilterEvent}
+                onChange={(e) => setLoginFilterEvent(e.target.value as 'Semua' | 'Login' | 'Logout')}
+                aria-label="Filter jenis aktivitas login"
+                className="lg:col-span-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-700 focus:border-blue-900 focus:outline-hidden"
+              >
+                <option value="Semua">Semua Aktivitas</option>
+                <option value="Login">Hanya Login</option>
+                <option value="Logout">Hanya Logout</option>
+              </select>
+
+              <select
+                value={loginFilterRole}
+                onChange={(e) => setLoginFilterRole(e.target.value)}
+                aria-label="Filter peran pengguna"
+                className="lg:col-span-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-700 focus:border-blue-900 focus:outline-hidden"
+              >
+                <option value="Semua">Semua Peran</option>
+                <option value="admin">Admin</option>
+                <option value="pengurus">Pengurus</option>
+                <option value="anggota">Anggota</option>
+                <option value="tamu">Tamu</option>
+              </select>
+
+              <div className="flex items-center gap-1.5 lg:col-span-3">
+                <input
+                  type="date"
+                  value={loginDateFilter}
+                  onChange={(e) => setLoginDateFilter(e.target.value)}
+                  aria-label="Filter tanggal log login"
+                  className="flex-1 rounded-lg border border-slate-300 bg-white px-2.5 py-2 font-mono text-xs text-slate-700 focus:border-blue-900 focus:outline-hidden"
+                />
                 <button
-                  key={statusOpt}
                   type="button"
-                  onClick={() => setLoginFilterStatus(statusOpt)}
-                  className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${
-                    loginFilterStatus === statusOpt
+                  onClick={() =>
+                    setLoginDateFilter((prev) => (prev === todayDateStr ? '' : todayDateStr))
+                  }
+                  className={`rounded-lg border px-2.5 py-2 text-[11px] font-semibold whitespace-nowrap ${
+                    loginDateFilter === todayDateStr
                       ? 'border-blue-900 bg-blue-900 text-white'
-                      : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'
+                      : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
                   }`}
                 >
-                  {statusOpt}
+                  Hari Ini
                 </button>
-              ))}
+              </div>
             </div>
-            <input
-              type="text"
-              value={loginSearch}
-              onChange={(e) => setLoginSearch(e.target.value)}
-              placeholder="Cari username, nama, KTA, atau IP..."
-              className="w-full sm:w-72 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs focus:border-blue-900 focus:outline-hidden"
-            />
           </div>
 
           <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
             <table className="w-full text-left text-sm">
               <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
                 <tr>
-                  <th className="px-4 py-3">Waktu</th>
-                  <th className="px-4 py-3">Identitas Login</th>
-                  <th className="px-4 py-3">Pengguna & Peran</th>
-                  <th className="px-4 py-3">Aktivitas</th>
-                  <th className="px-4 py-3">Status & Keterangan</th>
-                  <th className="px-4 py-3">IP & Perangkat</th>
+                  <th className="px-4 py-3">Waktu &amp; ID</th>
+                  <th className="px-4 py-3">Identitas &amp; Unit Anggota</th>
+                  <th className="px-4 py-3">Aktivitas &amp; Status</th>
+                  <th className="px-4 py-3">IP &amp; Perangkat Terdeteksi</th>
+                  <th className="px-4 py-3 text-right">Rincian</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {filteredLoginLogs.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="px-4 py-8 text-center text-xs text-slate-500">
-                      Tidak ada log login yang sesuai filter.
+                    <td colSpan={5} className="px-4 py-10 text-center text-xs text-slate-500">
+                      Tidak ada catatan log login yang sesuai dengan filter saat ini.
                     </td>
                   </tr>
                 ) : (
-                  filteredLoginLogs.map((log) => (
-                    <tr key={log.id}>
-                      <td className="px-4 py-3 font-mono text-xs text-slate-500 tabular-nums whitespace-nowrap">
-                        {log.timestamp}
-                      </td>
-                      <td className="px-4 py-3 font-mono text-xs text-slate-800">{log.identifier}</td>
-                      <td className="px-4 py-3 text-xs">
-                        <p className="font-semibold text-slate-900">{log.name}</p>
-                        <p className="text-slate-500">
-                          {log.memberId} · {log.role}
-                        </p>
-                      </td>
-                      <td className="px-4 py-3 text-xs font-semibold text-slate-700">{log.event}</td>
-                      <td className="px-4 py-3 text-xs">
-                        <p
-                          className={`font-semibold ${
-                            log.status === 'Berhasil' ? 'text-emerald-700' : 'text-red-700'
-                          }`}
-                        >
-                          {log.status}
-                        </p>
-                        <p className="text-slate-500">{log.reason}</p>
-                      </td>
-                      <td className="px-4 py-3 text-xs">
-                        <p className="font-mono text-slate-700 tabular-nums">{log.ipAddress}</p>
-                        <p className="max-w-48 truncate text-slate-400" title={log.userAgent}>
-                          {log.userAgent}
-                        </p>
-                      </td>
-                    </tr>
-                  ))
+                  filteredLoginLogs.map((log) => {
+                    const { date, time } = splitTimestamp(log.timestamp);
+                    const ua = parseUserAgentSummary(log.userAgent);
+                    const linkedUser = userByIdMap.get(log.userId);
+                    const linkedDept = linkedUser ? deptByIdMap.get(linkedUser.departmentId) : undefined;
+                    return (
+                      <tr
+                        key={log.id}
+                        onClick={() => setSelectedLoginLog(log)}
+                        className="cursor-pointer transition-colors hover:bg-blue-50/40"
+                      >
+                        <td className="px-4 py-3 align-top whitespace-nowrap">
+                          <p className="font-mono text-xs font-semibold text-slate-900 tabular-nums">
+                            {date}
+                          </p>
+                          {time && (
+                            <p className="mt-0.5 inline-flex items-center gap-1 font-mono text-[11px] text-slate-500 tabular-nums">
+                              <Clock className="h-3 w-3 text-slate-400" />
+                              {time}
+                            </p>
+                          )}
+                          <p className="mt-0.5 font-mono text-[10px] text-slate-400">{log.id}</p>
+                        </td>
+
+                        <td className="px-4 py-3 align-top text-xs">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-semibold text-slate-900">{log.name}</span>
+                            <span className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase text-slate-700">
+                              {log.role}
+                            </span>
+                          </div>
+                          <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-600">
+                            <span className="font-mono text-blue-900">@{log.identifier}</span>
+                            {log.memberId && log.memberId !== '-' && (
+                              <span className="rounded border border-blue-100 bg-blue-50 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-blue-900">
+                                {log.memberId}
+                              </span>
+                            )}
+                          </div>
+                          {linkedDept && (
+                            <p className="mt-1 inline-flex items-center gap-1 text-[11px] text-slate-500">
+                              <Building2 className="h-3 w-3 text-slate-400" />
+                              {linkedDept.name}
+                              {linkedUser?.email ? ` · ${linkedUser.email}` : ''}
+                            </p>
+                          )}
+                        </td>
+
+                        <td className="px-4 py-3 align-top text-xs">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span
+                              className={`rounded border px-2 py-0.5 text-[11px] font-semibold ${
+                                log.event === 'Login'
+                                  ? 'border-blue-200 bg-blue-50 text-blue-900'
+                                  : 'border-slate-200 bg-slate-100 text-slate-700'
+                              }`}
+                            >
+                              {log.event}
+                            </span>
+                            <span
+                              className={`rounded border px-2 py-0.5 text-[11px] font-semibold ${
+                                log.status === 'Berhasil'
+                                  ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                                  : 'border-red-200 bg-red-50 text-red-700'
+                              }`}
+                            >
+                              {log.status}
+                            </span>
+                          </div>
+                          <p className="mt-1.5 max-w-xs leading-relaxed text-slate-600">
+                            {log.reason || '-'}
+                          </p>
+                        </td>
+
+                        <td className="px-4 py-3 align-top text-xs">
+                          <p className="inline-flex items-center gap-1 font-mono font-semibold text-slate-800 tabular-nums">
+                            <Globe className="h-3 w-3 text-slate-400" />
+                            {log.ipAddress || '-'}
+                          </p>
+                          <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-600">
+                            <span className="inline-flex items-center gap-1 rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 font-medium text-slate-700">
+                              {ua.deviceType === 'Mobile' ? (
+                                <Smartphone className="h-3 w-3 text-slate-500" />
+                              ) : (
+                                <Monitor className="h-3 w-3 text-slate-500" />
+                              )}
+                              {ua.deviceType} · {ua.os}
+                            </span>
+                            <span className="rounded border border-slate-200 bg-white px-1.5 py-0.5 text-slate-600">
+                              {ua.browser}
+                            </span>
+                          </div>
+                          <p
+                            className="mt-1 max-w-xs truncate font-mono text-[10px] text-slate-400"
+                            title={log.userAgent}
+                          >
+                            {log.userAgent}
+                          </p>
+                        </td>
+
+                        <td className="px-4 py-3 align-top text-right">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setSelectedLoginLog(log);
+                            }}
+                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-blue-900 hover:bg-blue-50"
+                          >
+                            <Eye className="h-3.5 w-3.5" />
+                            Detail
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })
                 )}
               </tbody>
             </table>
           </div>
         </div>
       ) : (
-        <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
-          <table className="w-full text-left text-sm">
-            <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
-              <tr>
-                <th className="px-4 py-3">Waktu</th>
-                <th className="px-4 py-3">Aktor</th>
-                <th className="px-4 py-3">Aksi</th>
-                <th className="px-4 py-3">Objek Target</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {data.auditLogs.map((log) => (
-                <tr key={log.id}>
-                  <td className="px-4 py-3 font-mono text-xs text-slate-500 tabular-nums whitespace-nowrap">{log.timestamp}</td>
-                  <td className="px-4 py-3 text-xs">
-                    <span className="font-semibold text-slate-900">{log.actorName}</span>
-                    <span className="text-slate-500"> · {log.actorRole}</span>
-                  </td>
-                  <td className="px-4 py-3 text-xs font-medium text-blue-900">{log.action}</td>
-                  <td className="px-4 py-3 text-xs text-slate-700">{log.target}</td>
+        <div className="space-y-4">
+          <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs font-semibold text-slate-700">
+                Filter Jejak Audit Perubahan Data ({filteredAuditLogs.length} dari {auditLogs.length} catatan)
+              </p>
+              {hasAuditFilters && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAuditSearch('');
+                    setAuditFilterRole('Semua');
+                    setAuditFilterModule('Semua');
+                    setAuditDateFilter('');
+                  }}
+                  className="inline-flex items-center gap-1 rounded border border-slate-200 px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  <RotateCcw className="h-3 w-3" />
+                  Reset Filter
+                </button>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-12">
+              <div className="relative lg:col-span-4">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="text"
+                  value={auditSearch}
+                  onChange={(e) => setAuditSearch(e.target.value)}
+                  placeholder="Cari nama aktor, jenis aksi, atau objek target..."
+                  className="w-full rounded-lg border border-slate-300 bg-white py-2 pl-8 pr-3 text-xs focus:border-blue-900 focus:outline-hidden"
+                />
+              </div>
+
+              <select
+                value={auditFilterModule}
+                onChange={(e) => setAuditFilterModule(e.target.value)}
+                aria-label="Filter modul aktivitas sistem"
+                className="lg:col-span-3 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-700 focus:border-blue-900 focus:outline-hidden"
+              >
+                <option value="Semua">Semua Modul ({auditLogs.length})</option>
+                {auditModulesList.map((mod) => (
+                  <option key={mod} value={mod}>
+                    {mod}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                value={auditFilterRole}
+                onChange={(e) => setAuditFilterRole(e.target.value)}
+                aria-label="Filter peran aktor"
+                className="lg:col-span-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-700 focus:border-blue-900 focus:outline-hidden"
+              >
+                <option value="Semua">Semua Peran</option>
+                {auditRolesList.map((roleOpt) => (
+                  <option key={roleOpt} value={roleOpt}>
+                    {roleOpt}
+                  </option>
+                ))}
+              </select>
+
+              <div className="flex items-center gap-1.5 lg:col-span-3">
+                <input
+                  type="date"
+                  value={auditDateFilter}
+                  onChange={(e) => setAuditDateFilter(e.target.value)}
+                  aria-label="Filter tanggal audit log"
+                  className="flex-1 rounded-lg border border-slate-300 bg-white px-2.5 py-2 font-mono text-xs text-slate-700 focus:border-blue-900 focus:outline-hidden"
+                />
+                <button
+                  type="button"
+                  onClick={() =>
+                    setAuditDateFilter((prev) => (prev === todayDateStr ? '' : todayDateStr))
+                  }
+                  className={`rounded-lg border px-2.5 py-2 text-[11px] font-semibold whitespace-nowrap ${
+                    auditDateFilter === todayDateStr
+                      ? 'border-blue-900 bg-blue-900 text-white'
+                      : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                  }`}
+                >
+                  Hari Ini
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+            <table className="w-full text-left text-sm">
+              <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
+                <tr>
+                  <th className="px-4 py-3">Waktu &amp; ID</th>
+                  <th className="px-4 py-3">Aktor &amp; Unit</th>
+                  <th className="px-4 py-3">Modul &amp; Aksi</th>
+                  <th className="px-4 py-3">Objek Target &amp; Rincian</th>
+                  <th className="px-4 py-3 text-right">Rincian</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {filteredAuditLogs.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} className="px-4 py-10 text-center text-xs text-slate-500">
+                      Tidak ada log aktivitas sistem yang sesuai dengan filter saat ini.
+                    </td>
+                  </tr>
+                ) : (
+                  filteredAuditLogs.map((log) => {
+                    const { date, time } = splitTimestamp(log.timestamp);
+                    const mod = classifyAuditModule(log.action);
+                    const matchedActor = userByNameMap.get(log.actorName.trim().toLowerCase());
+                    const matchedDept = matchedActor
+                      ? deptByIdMap.get(matchedActor.departmentId)
+                      : undefined;
+                    return (
+                      <tr
+                        key={log.id}
+                        onClick={() => setSelectedAuditLog(log)}
+                        className="cursor-pointer transition-colors hover:bg-blue-50/40"
+                      >
+                        <td className="px-4 py-3 align-top whitespace-nowrap">
+                          <p className="font-mono text-xs font-semibold text-slate-900 tabular-nums">
+                            {date}
+                          </p>
+                          {time && (
+                            <p className="mt-0.5 inline-flex items-center gap-1 font-mono text-[11px] text-slate-500 tabular-nums">
+                              <Clock className="h-3 w-3 text-slate-400" />
+                              {time}
+                            </p>
+                          )}
+                          <p className="mt-0.5 font-mono text-[10px] text-slate-400">{log.id}</p>
+                        </td>
+
+                        <td className="px-4 py-3 align-top text-xs">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-semibold text-slate-900">{log.actorName}</span>
+                            <span className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase text-slate-700">
+                              {log.actorRole}
+                            </span>
+                          </div>
+                          {(matchedActor || matchedDept) && (
+                            <p className="mt-1 text-[11px] text-slate-500">
+                              {matchedActor?.memberId ? `${matchedActor.memberId}` : ''}
+                              {matchedDept ? ` · ${matchedDept.name}` : ''}
+                            </p>
+                          )}
+                        </td>
+
+                        <td className="px-4 py-3 align-top text-xs">
+                          <span
+                            className={`inline-block rounded border px-2 py-0.5 text-[10px] font-semibold ${mod.badgeClass}`}
+                          >
+                            {mod.label}
+                          </span>
+                          <p className="mt-1 font-semibold text-blue-950">{log.action}</p>
+                        </td>
+
+                        <td className="px-4 py-3 align-top text-xs text-slate-700">
+                          <p className="max-w-md whitespace-pre-wrap break-words leading-relaxed">
+                            {log.target || '-'}
+                          </p>
+                        </td>
+
+                        <td className="px-4 py-3 align-top text-right">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setSelectedAuditLog(log);
+                            }}
+                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-blue-900 hover:bg-blue-50"
+                          >
+                            <Eye className="h-3.5 w-3.5" />
+                            Detail
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Detail Log Login User */}
+      {selectedLoginLog && (
+        <div
+          onClick={() => setSelectedLoginLog(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-[1px]"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="detail-login-log-title"
+            className="w-full max-w-2xl rounded-xl border border-slate-200 bg-white p-6 shadow-xl space-y-5 max-h-[90vh] overflow-y-auto"
+          >
+            <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-4">
+              <div>
+                <p className="font-mono text-[11px] font-semibold uppercase tracking-wide text-blue-900">
+                  Inspeksi Rincian Log Sesi ({selectedLoginLog.id})
+                </p>
+                <h3 id="detail-login-log-title" className="mt-1 text-lg font-bold text-slate-900">
+                  {selectedLoginLog.event} · {selectedLoginLog.name}
+                </h3>
+                <p className="mt-0.5 font-mono text-xs text-slate-500">
+                  {selectedLoginLog.timestamp}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedLoginLog(null)}
+                aria-label="Tutup rincian log login"
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {(() => {
+              const ua = parseUserAgentSummary(selectedLoginLog.userAgent);
+              return (
+                <div className="space-y-4 text-xs">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div className="rounded-lg border border-slate-200 bg-slate-50 p-3.5 space-y-1.5">
+                      <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                        Identitas Akun
+                      </p>
+                      <p>
+                        <span className="text-slate-500">Username / Identifier:</span>{' '}
+                        <strong className="font-mono text-slate-900">@{selectedLoginLog.identifier}</strong>
+                      </p>
+                      <p>
+                        <span className="text-slate-500">Nama Lengkap:</span>{' '}
+                        <strong className="text-slate-900">{selectedLoginLog.name}</strong>
+                      </p>
+                      <p>
+                        <span className="text-slate-500">No. KTA / User ID:</span>{' '}
+                        <strong className="font-mono text-slate-900">
+                          {selectedLoginLog.memberId} ({selectedLoginLog.userId})
+                        </strong>
+                      </p>
+                      <p>
+                        <span className="text-slate-500">Peran Sistem:</span>{' '}
+                        <strong className="uppercase text-slate-900">{selectedLoginLog.role}</strong>
+                      </p>
+                      {selectedLoginLinkedUser && (
+                        <>
+                          <p>
+                            <span className="text-slate-500">Departemen:</span>{' '}
+                            <strong className="text-slate-900">
+                              {selectedLoginLinkedDept?.name || '-'}
+                            </strong>
+                          </p>
+                          <p>
+                            <span className="text-slate-500">Email / Status:</span>{' '}
+                            <strong className="text-slate-900">
+                              {selectedLoginLinkedUser.email} ({selectedLoginLinkedUser.status})
+                            </strong>
+                          </p>
+                        </>
+                      )}
+                    </div>
+
+                    <div className="rounded-lg border border-slate-200 bg-slate-50 p-3.5 space-y-1.5">
+                      <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                        Hasil &amp; Jaringan Perangkat
+                      </p>
+                      <p>
+                        <span className="text-slate-500">Status Sesi:</span>{' '}
+                        <span
+                          className={`font-bold ${
+                            selectedLoginLog.status === 'Berhasil'
+                              ? 'text-emerald-700'
+                              : 'text-red-700'
+                          }`}
+                        >
+                          {selectedLoginLog.status}
+                        </span>
+                      </p>
+                      <p>
+                        <span className="text-slate-500">Alamat IP:</span>{' '}
+                        <strong className="font-mono text-slate-900">{selectedLoginLog.ipAddress}</strong>
+                      </p>
+                      <p>
+                        <span className="text-slate-500">Tipe Perangkat:</span>{' '}
+                        <strong className="text-slate-900">{ua.deviceType}</strong>
+                      </p>
+                      <p>
+                        <span className="text-slate-500">Sistem Operasi:</span>{' '}
+                        <strong className="text-slate-900">{ua.os}</strong>
+                      </p>
+                      <p>
+                        <span className="text-slate-500">Browser / Klien:</span>{' '}
+                        <strong className="text-slate-900">{ua.browser}</strong>
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="rounded-lg border border-slate-200 bg-white p-3.5 space-y-1.5">
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                      Keterangan / Alasan Sistem
+                    </p>
+                    <p className="text-sm font-medium text-slate-800">{selectedLoginLog.reason || '-'}</p>
+                  </div>
+
+                  <div className="rounded-lg border border-slate-200 bg-slate-900 p-3.5 text-slate-100 space-y-1">
+                    <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                      User-Agent Lengkap
+                    </p>
+                    <p className="break-all font-mono text-[11px] leading-relaxed text-slate-200">
+                      {selectedLoginLog.userAgent || '-'}
+                    </p>
+                  </div>
+                </div>
+              );
+            })()}
+
+            <div className="flex justify-end border-t border-slate-100 pt-3">
+              <button
+                type="button"
+                onClick={() => setSelectedLoginLog(null)}
+                className="rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800"
+              >
+                Tutup
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Detail Log Aktivitas Sistem */}
+      {selectedAuditLog && (
+        <div
+          onClick={() => setSelectedAuditLog(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-[1px]"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="detail-audit-log-title"
+            className="w-full max-w-xl rounded-xl border border-slate-200 bg-white p-6 shadow-xl space-y-4"
+          >
+            <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-4">
+              <div>
+                <p className="font-mono text-[11px] font-semibold uppercase tracking-wide text-blue-900">
+                  Inspeksi Jejak Audit Sistem ({selectedAuditLog.id})
+                </p>
+                <h3 id="detail-audit-log-title" className="mt-1 text-lg font-bold text-slate-900">
+                  {selectedAuditLog.action}
+                </h3>
+                <p className="mt-0.5 font-mono text-xs text-slate-500">
+                  {selectedAuditLog.timestamp}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedAuditLog(null)}
+                aria-label="Tutup rincian log aktivitas"
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="space-y-3 text-xs">
+              <div className="rounded-lg border border-slate-200 bg-slate-50 p-3.5 space-y-1.5">
+                <p>
+                  <span className="text-slate-500">Pelaku / Aktor:</span>{' '}
+                  <strong className="text-slate-900">{selectedAuditLog.actorName}</strong>
+                </p>
+                <p>
+                  <span className="text-slate-500">Peran Aktor:</span>{' '}
+                  <strong className="uppercase text-slate-900">{selectedAuditLog.actorRole}</strong>
+                </p>
+                <p>
+                  <span className="text-slate-500">Kategori Modul:</span>{' '}
+                  <strong className="text-blue-900">
+                    {classifyAuditModule(selectedAuditLog.action).label}
+                  </strong>
+                </p>
+                {selectedAuditLinkedUser && (
+                  <p>
+                    <span className="text-slate-500">Profil Anggota Tertaut:</span>{' '}
+                    <strong className="text-slate-900">
+                      {selectedAuditLinkedUser.memberId} · {selectedAuditLinkedDept?.name || '-'} (
+                      {selectedAuditLinkedUser.email})
+                    </strong>
+                  </p>
+                )}
+              </div>
+
+              <div className="rounded-lg border border-slate-200 bg-white p-3.5 space-y-1.5">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                  Objek Target &amp; Detail Perubahan
+                </p>
+                <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-slate-800">
+                  {selectedAuditLog.target || '-'}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex justify-end border-t border-slate-100 pt-3">
+              <button
+                type="button"
+                onClick={() => setSelectedAuditLog(null)}
+                className="rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800"
+              >
+                Tutup
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>
