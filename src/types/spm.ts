@@ -16,9 +16,11 @@ export interface UserAccount {
   joinDate: string;
   status: 'aktif' | 'nonaktif' | 'pending';
   avatarUrl?: string;
+  tokenVersion?: number;
+  ktaCertCode?: string;
 }
 
-export type PublicUser = Omit<UserAccount, 'password'>;
+export type PublicUser = Omit<UserAccount, 'password' | 'tokenVersion'>;
 
 export interface OrgOfficer {
   id: string;

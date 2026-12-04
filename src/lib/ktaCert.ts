@@ -2,9 +2,11 @@ export interface KtaIdentityFields {
   memberId: string;
   nik: string;
   joinDate: string;
+  ktaCertCode?: string;
 }
 
 export function computeKtaCertificateCode(member: KtaIdentityFields): string {
+  if (member.ktaCertCode) return member.ktaCertCode;
   const raw = `${member.memberId}|${member.nik}|${member.joinDate}|SPM`;
   let hash = 0;
   for (let i = 0; i < raw.length; i++) {
@@ -15,7 +17,8 @@ export function computeKtaCertificateCode(member: KtaIdentityFields): string {
 }
 
 export function buildKtaQrPayload(member: KtaIdentityFields): string {
-  return `SPM-KTA|${member.memberId}|${computeKtaCertificateCode(member)}`;
+  const certCode = member.ktaCertCode || computeKtaCertificateCode(member);
+  return `SPM-KTA|${member.memberId}|${certCode}`;
 }
 
 export function parseKtaQrPayload(raw: string): { memberId: string; certCode?: string } {

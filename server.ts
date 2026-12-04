@@ -17,6 +17,8 @@ import {
   attachApiErrorHandler,
   createApiApp,
   escapeXml,
+  extractClientIp,
+  isAllowedCorsOrigin,
   resolvePublicBaseUrl,
 } from './server/app.js';
 
@@ -52,7 +54,8 @@ async function startServer() {
           return;
         }
         const baseUrl = resolvePublicBaseUrl(req);
-        const canonical = `${baseUrl}${req.path === '/' ? '/' : req.path}`;
+        const safePath = (req.path === '/' ? '/' : req.path).replace(/[\u0000-\u0020<>"'\\`]/g, '');
+        const canonical = `${baseUrl}${safePath || '/'}`;
         const rawHtml = fs.readFileSync(htmlPath, 'utf-8');
         const hydrated = rawHtml
           .replace('</head>', `  <link rel="canonical" href="${escapeXml(canonical)}" />\n  </head>`)
@@ -68,15 +71,42 @@ async function startServer() {
   attachApiErrorHandler(app);
 
   const httpServer = http.createServer(app);
-  const wss = new WebSocketServer({ server: httpServer, path: '/api/ws' });
+  const MAX_WS_CLIENTS = 100;
+  const MAX_WS_PER_IP = 10;
+  const wsConnectionsByIp = new Map<string, number>();
+
+  const wss = new WebSocketServer({
+    server: httpServer,
+    path: '/api/ws',
+    maxPayload: 16 * 1024,
+    verifyClient: (info, callback) => {
+      const origin = info.origin;
+      if (origin && !isAllowedCorsOrigin(origin, info.req.headers.host)) {
+        callback(false, 403, 'Origin WebSocket tidak diizinkan');
+        return;
+      }
+      if (!origin && process.env.NODE_ENV === 'production') {
+        callback(false, 403, 'Header Origin wajib pada mode produksi');
+        return;
+      }
+      const clientIp = extractClientIp(info.req as unknown as express.Request);
+      const ipCount = wsConnectionsByIp.get(clientIp) || 0;
+      if (wss.clients.size >= MAX_WS_CLIENTS || ipCount >= MAX_WS_PER_IP) {
+        callback(false, 429, 'Batas koneksi real-time tercapai');
+        return;
+      }
+      callback(true);
+    },
+  });
 
   interface AliveWebSocket extends WebSocket {
     isAlive?: boolean;
   }
 
-  const MAX_WS_CLIENTS = 100;
-  wss.on('connection', (socket: AliveWebSocket) => {
-    if (wss.clients.size > MAX_WS_CLIENTS) {
+  wss.on('connection', (socket: AliveWebSocket, req) => {
+    const clientIp = extractClientIp(req as unknown as express.Request);
+    const currentIpCount = wsConnectionsByIp.get(clientIp) || 0;
+    if (wss.clients.size > MAX_WS_CLIENTS || currentIpCount >= MAX_WS_PER_IP) {
       try {
         socket.close(1013, 'Server real-time sibuk');
       } catch {
@@ -84,6 +114,15 @@ async function startServer() {
       }
       return;
     }
+    wsConnectionsByIp.set(clientIp, currentIpCount + 1);
+    socket.on('close', () => {
+      const next = (wsConnectionsByIp.get(clientIp) || 1) - 1;
+      if (next <= 0) {
+        wsConnectionsByIp.delete(clientIp);
+      } else {
+        wsConnectionsByIp.set(clientIp, next);
+      }
+    });
     socket.isAlive = true;
     socket.on('pong', () => {
       socket.isAlive = true;

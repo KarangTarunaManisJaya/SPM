@@ -1,4 +1,6 @@
 import crypto from 'crypto';
+import fs from 'fs';
+import path from 'path';
 import express, { Express, NextFunction, Request, Response } from 'express';
 import {
   appendAuditLog,
@@ -6,6 +8,7 @@ import {
   formatNow,
   getDb,
   getDbRevision,
+  hasActiveAdminCredential,
   hashPassword,
   isRemoteTursoConfigured,
   pingDb,
@@ -47,18 +50,30 @@ const TOKEN_TTL_MS = 24 * 60 * 60 * 1000;
 function resolveTokenSecret(): string {
   const explicit = process.env.SESSION_SECRET?.trim();
   if (explicit) return explicit;
-  const tursoUrl = process.env.TURSO_DATABASE_URL?.trim() || '';
-  const tursoToken = process.env.TURSO_AUTH_TOKEN?.trim() || '';
-  if (tursoUrl && tursoToken) {
-    return crypto
-      .createHash('sha256')
-      .update(`spm-session-v1|${tursoUrl}|${tursoToken}`)
-      .digest('hex');
-  }
   return crypto.randomBytes(32).toString('hex');
 }
 
 const TOKEN_SECRET = resolveTokenSecret();
+
+function computeServerKtaCertCode(
+  user: Pick<UserAccount, 'id' | 'memberId' | 'nik' | 'joinDate'>
+): string {
+  const raw = `${user.id}|${user.memberId}|${user.nik}|${user.joinDate}|SPM-KTA-V2`;
+  const hex = crypto
+    .createHmac('sha256', TOKEN_SECRET)
+    .update(raw)
+    .digest('hex')
+    .slice(0, 8)
+    .toUpperCase();
+  return `CERT-SPM-${hex.slice(0, 4)}-${hex.slice(4, 8)}`;
+}
+
+function toPublicUser(user: UserAccount): PublicUser {
+  return {
+    ...stripPassword(user),
+    ktaCertCode: computeServerKtaCertCode(user),
+  };
+}
 
 const INDONESIAN_MONTHS = [
   'Januari',
@@ -274,7 +289,7 @@ function isSafeNewsAssetUrl(raw: unknown): raw is string {
   }
   if (trimmed.length > 5_000_000) return false;
   if (
-    /^data:(image\/(png|jpeg|jpg|webp|gif)|application\/(pdf|msword|vnd\.openxmlformats-officedocument\.[^;]+|vnd\.ms-excel|vnd\.ms-powerpoint|octet-stream)|text\/(plain|csv));base64,[A-Za-z0-9+/=]+$/i.test(
+    /^data:(image\/(png|jpeg|jpg|webp|gif)|application\/(pdf|msword|vnd\.openxmlformats-officedocument\.[^;]+|vnd\.ms-excel|vnd\.ms-powerpoint)|text\/(plain|csv));base64,[A-Za-z0-9+/=]+$/i.test(
       trimmed
     ) ||
     /^data:text\/(plain|csv);charset=utf-8,/i.test(trimmed)
@@ -570,19 +585,22 @@ function createRateLimiter(options: {
 }
 
 const loginFailureTracker = new Map<string, number[]>();
+const passwordChangeFailureTracker = new Map<string, number[]>();
 
-function isLoginBlocked(ip: string, identifier: string): { blocked: boolean; retryAfterSec: number } {
+function isFailureWindowBlocked(
+  tracker: Map<string, number[]>,
+  key: string,
+  windowMs: number,
+  maxFailures: number
+): { blocked: boolean; retryAfterSec: number } {
   const now = Date.now();
-  const windowMs = 5 * 60 * 1000;
-  const maxFailures = 10;
   const cutoff = now - windowMs;
-  const key = `${ip}|${identifier.trim().toLowerCase()}`;
-  const list = (loginFailureTracker.get(key) || []).filter((t) => t > cutoff);
+  const list = (tracker.get(key) || []).filter((t) => t > cutoff);
   if (list.length === 0) {
-    loginFailureTracker.delete(key);
+    tracker.delete(key);
     return { blocked: false, retryAfterSec: 0 };
   }
-  loginFailureTracker.set(key, list);
+  tracker.set(key, list);
   if (list.length >= maxFailures) {
     const retryAfterSec = Math.max(1, Math.ceil((list[0] + windowMs - now) / 1000));
     return { blocked: true, retryAfterSec };
@@ -590,47 +608,68 @@ function isLoginBlocked(ip: string, identifier: string): { blocked: boolean; ret
   return { blocked: false, retryAfterSec: 0 };
 }
 
-function recordLoginFailure(ip: string, identifier: string): void {
+function recordWindowFailure(
+  tracker: Map<string, number[]>,
+  key: string,
+  windowMs: number
+): void {
   const now = Date.now();
-  const cutoff = now - 5 * 60 * 1000;
-  if (loginFailureTracker.size > 3000) {
-    for (const [k, arr] of loginFailureTracker.entries()) {
+  const cutoff = now - windowMs;
+  if (tracker.size > 3000) {
+    for (const [k, arr] of tracker.entries()) {
       const filtered = arr.filter((t) => t > cutoff);
-      if (filtered.length === 0) loginFailureTracker.delete(k);
-      else loginFailureTracker.set(k, filtered);
+      if (filtered.length === 0) tracker.delete(k);
+      else tracker.set(k, filtered);
     }
   }
-  const key = `${ip}|${identifier.trim().toLowerCase()}`;
-  const list = (loginFailureTracker.get(key) || []).filter((t) => t > cutoff);
+  const list = (tracker.get(key) || []).filter((t) => t > cutoff);
   list.push(now);
-  loginFailureTracker.set(key, list);
+  tracker.set(key, list);
+}
+
+function isLoginBlocked(ip: string, identifier: string): { blocked: boolean; retryAfterSec: number } {
+  const cleanIdent = identifier.trim().toLowerCase();
+  const perIp = isFailureWindowBlocked(loginFailureTracker, `${ip}|${cleanIdent}`, 5 * 60 * 1000, 10);
+  if (perIp.blocked) return perIp;
+  return isFailureWindowBlocked(loginFailureTracker, `global|${cleanIdent}`, 10 * 60 * 1000, 20);
+}
+
+function recordLoginFailure(ip: string, identifier: string): void {
+  const cleanIdent = identifier.trim().toLowerCase();
+  recordWindowFailure(loginFailureTracker, `${ip}|${cleanIdent}`, 5 * 60 * 1000);
+  recordWindowFailure(loginFailureTracker, `global|${cleanIdent}`, 10 * 60 * 1000);
 }
 
 function clearLoginFailures(ip: string, identifier: string): void {
-  const key = `${ip}|${identifier.trim().toLowerCase()}`;
-  loginFailureTracker.delete(key);
+  const cleanIdent = identifier.trim().toLowerCase();
+  loginFailureTracker.delete(`${ip}|${cleanIdent}`);
+  loginFailureTracker.delete(`global|${cleanIdent}`);
+}
+
+export function extractClientIp(req: Request): string {
+  const raw = req.ip || req.socket?.remoteAddress || '127.0.0.1';
+  return String(raw).replace(/^::ffff:/, '').trim() || '127.0.0.1';
 }
 
 function extractClientMeta(req: Request): { ipAddress: string; userAgent: string } {
-  const fwd = req.headers['x-forwarded-for'];
-  const rawIp = Array.isArray(fwd) ? fwd[0] : fwd || req.socket.remoteAddress || '127.0.0.1';
-  const ipAddress = String(rawIp).split(',')[0].trim();
+  const ipAddress = extractClientIp(req);
   const ua = String(req.headers['user-agent'] || 'Unknown');
   const compactUa = ua.length > 80 ? ua.slice(0, 80) + '...' : ua;
   return { ipAddress, userAgent: compactUa };
 }
 
-function encodeToken(userId: string): string {
+function encodeToken(user: Pick<UserAccount, 'id' | 'tokenVersion'>): string {
   const jti = crypto.randomBytes(12).toString('hex');
+  const tv = typeof user.tokenVersion === 'number' && user.tokenVersion >= 1 ? user.tokenVersion : 1;
   const payload = Buffer.from(
-    JSON.stringify({ uid: userId, iat: Date.now(), jti }),
+    JSON.stringify({ uid: user.id, iat: Date.now(), jti, tv }),
     'utf-8'
   ).toString('base64url');
   const sig = crypto.createHmac('sha256', TOKEN_SECRET).update(payload).digest('base64url');
   return `${payload}.${sig}`;
 }
 
-function decodeToken(token: string): { uid: string; jti?: string } | null {
+function decodeToken(token: string): { uid: string; jti?: string; tv: number } | null {
   try {
     const parts = token.split('.');
     if (parts.length !== 2) return null;
@@ -651,6 +690,7 @@ function decodeToken(token: string): { uid: string; jti?: string } | null {
       uid?: string;
       iat?: number;
       jti?: string;
+      tv?: number;
     };
     if (!parsed.uid || typeof parsed.iat !== 'number') return null;
     const now = Date.now();
@@ -667,26 +707,41 @@ function decodeToken(token: string): { uid: string; jti?: string } | null {
       return null;
     }
 
-    return { uid: parsed.uid, jti: parsed.jti };
+    const tv = typeof parsed.tv === 'number' && parsed.tv >= 1 ? parsed.tv : 1;
+    return { uid: parsed.uid, jti: parsed.jti, tv };
   } catch {
     return null;
   }
 }
 
+function bumpUserTokenVersion(user: UserAccount): void {
+  user.tokenVersion = (typeof user.tokenVersion === 'number' && user.tokenVersion >= 1 ? user.tokenVersion : 1) + 1;
+  invalidateUserTokens(user.id);
+}
+
 function optionalAuth(req: AuthedRequest, _res: Response, next: NextFunction): void {
   const header = req.headers.authorization;
-  if (header && header.startsWith('Bearer ')) {
-    const decoded = decodeToken(header.slice(7).trim());
-    if (decoded) {
+  if (!header || !header.startsWith('Bearer ')) {
+    next();
+    return;
+  }
+  const decoded = decodeToken(header.slice(7).trim());
+  if (!decoded) {
+    next();
+    return;
+  }
+  syncFromTursoIfNeeded(false)
+    .catch(() => false)
+    .then(() => {
       const db = getDb();
       const user = db.users.find((u) => u.id === decoded.uid && u.status === 'aktif');
-      if (user) {
+      if (user && (user.tokenVersion || 1) === decoded.tv) {
         req.authUser = user;
         req.authTokenJti = decoded.jti;
       }
-    }
-  }
-  next();
+      next();
+    })
+    .catch(next);
 }
 
 function requireAuth(req: AuthedRequest, res: Response, next: NextFunction): void {
@@ -770,7 +825,7 @@ export function attachApiErrorHandler(app: Express): void {
   });
 }
 
-function isAllowedCorsOrigin(origin: string, reqHost?: string): boolean {
+export function isAllowedCorsOrigin(origin: string, reqHost?: string): boolean {
   try {
     const parsed = new URL(origin);
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
@@ -806,10 +861,112 @@ function isAllowedCorsOrigin(origin: string, reqHost?: string): boolean {
   return configuredOrigins.has(origin.trim().replace(/\/+$/, '').toLowerCase());
 }
 
+function stripDangerousKeys(value: unknown, depth = 0): void {
+  if (depth > 16 || !value || typeof value !== 'object') return;
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      stripDangerousKeys(item, depth + 1);
+    }
+    return;
+  }
+  const record = value as Record<string, unknown>;
+  for (const key of Object.keys(record)) {
+    if (key === '__proto__' || key === 'constructor' || key === 'prototype') {
+      delete record[key];
+    } else {
+      stripDangerousKeys(record[key], depth + 1);
+    }
+  }
+}
+
+const PROTECTED_ASSETS_DIR = path.resolve(process.cwd(), 'server', 'protected-assets');
+const PUBLIC_ASSETS_DIR = path.resolve(process.cwd(), 'public', 'assets');
+
+function sendProtectedFileDownload(
+  res: Response,
+  rawUrl: string | undefined,
+  downloadFilename: string
+): boolean {
+  if (!rawUrl || !rawUrl.trim()) return false;
+  const trimmed = rawUrl.trim();
+  const safeFilename =
+    downloadFilename.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 120) || 'dokumen-spm.pdf';
+
+  const protectedPdfMap: Record<string, string> = {
+    '/api/portal/pkb-periods/pkb-2026-2028/download': 'PKB_2026_362156e8.pdf',
+    '/assets/aistudio/PKB_2026_362156e8.pdf': 'PKB_2026_362156e8.pdf',
+    '/api/portal/pkb-periods/pkb-2024-2026/download': 'PKB_2024_42edd604.pdf',
+    '/assets/aistudio/PKB_2024_42edd604.pdf': 'PKB_2024_42edd604.pdf',
+  };
+
+  const mappedProtectedFile = protectedPdfMap[trimmed];
+  if (mappedProtectedFile) {
+    const resolved = path.resolve(PROTECTED_ASSETS_DIR, mappedProtectedFile);
+    if (resolved.startsWith(PROTECTED_ASSETS_DIR + path.sep) && fs.existsSync(resolved)) {
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Disposition', `attachment; filename="${safeFilename}"`);
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Cache-Control', 'no-store');
+      res.sendFile(resolved);
+      return true;
+    }
+    return false;
+  }
+
+  if (trimmed.startsWith('/assets/')) {
+    const rel = trimmed.slice('/assets/'.length);
+    const resolved = path.resolve(PUBLIC_ASSETS_DIR, rel);
+    if (resolved.startsWith(PUBLIC_ASSETS_DIR + path.sep) && fs.existsSync(resolved)) {
+      res.setHeader('Content-Disposition', `attachment; filename="${safeFilename}"`);
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Cache-Control', 'no-store');
+      res.sendFile(resolved);
+      return true;
+    }
+    return false;
+  }
+
+  const dataBase64Match = /^data:([^;]+);base64,([A-Za-z0-9+/=]+)$/i.exec(trimmed);
+  if (dataBase64Match) {
+    const mime = dataBase64Match[1].toLowerCase();
+    const buf = Buffer.from(dataBase64Match[2], 'base64');
+    res.setHeader('Content-Type', mime);
+    res.setHeader('Content-Disposition', `attachment; filename="${safeFilename}"`);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'no-store');
+    res.send(buf);
+    return true;
+  }
+
+  const dataTextMatch = /^data:(text\/(?:plain|csv));charset=utf-8,(.*)$/i.exec(trimmed);
+  if (dataTextMatch) {
+    const mime = dataTextMatch[1].toLowerCase();
+    const text = decodeURIComponent(dataTextMatch[2]);
+    res.setHeader('Content-Type', `${mime}; charset=utf-8`);
+    res.setHeader('Content-Disposition', `attachment; filename="${safeFilename}"`);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'no-store');
+    res.send(text);
+    return true;
+  }
+
+  return false;
+}
+
 export function createApiApp(): Express {
   const app = express();
+  const hasTrustedProxy = Boolean(
+    process.env.VERCEL || process.env.K_SERVICE || process.env.TRUST_PROXY === '1'
+  );
+  app.set('trust proxy', hasTrustedProxy ? 1 : false);
   app.disable('x-powered-by');
   app.use(express.json({ limit: '10mb' }));
+
+  app.use((req, _res, next) => {
+    stripDangerousKeys(req.body);
+    stripDangerousKeys(req.query);
+    next();
+  });
 
   app.use((req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -817,6 +974,16 @@ export function createApiApp(): Express {
     res.setHeader('Permissions-Policy', 'camera=(self), microphone=(), geolocation=()');
     res.setHeader('X-DNS-Prefetch-Control', 'off');
     res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
+    res.setHeader(
+      'Content-Security-Policy',
+      "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; media-src 'self' blob: mediastream:; connect-src 'self' ws: wss: https:; object-src 'none'; base-uri 'self'; form-action 'self'"
+    );
+    if (
+      process.env.NODE_ENV === 'production' &&
+      (req.secure || String(req.headers['x-forwarded-proto'] || '').toLowerCase().startsWith('https'))
+    ) {
+      res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+    }
     if (
       req.path.startsWith('/api/auth/') ||
       req.path.startsWith('/api/admin/') ||
@@ -825,6 +992,13 @@ export function createApiApp(): Express {
       res.setHeader('Cache-Control', 'no-store');
     }
     next();
+  });
+
+  // Block legacy unauthenticated static paths for member-only PKB PDFs
+  app.get(['/assets/aistudio/PKB_2026_362156e8.pdf', '/assets/aistudio/PKB_2024_42edd604.pdf'], (_req, res) => {
+    res.status(401).json({
+      error: 'Dokumen PKB hanya dapat diunduh oleh anggota yang sudah login melalui Portal Anggota.',
+    });
   });
 
   app.use('/api', (req, res, next) => {
@@ -847,6 +1021,11 @@ export function createApiApp(): Express {
     max: 30,
     message: 'Terlalu banyak percobaan login. Silakan tunggu sebentar sebelum mencoba lagi.',
   });
+  const bootstrapRateLimiter = createRateLimiter({
+    windowMs: 15 * 60 * 1000,
+    max: 10,
+    message: 'Terlalu banyak percobaan aktivasi administrator. Silakan tunggu beberapa menit.',
+  });
   const registerRateLimiter = createRateLimiter({
     windowMs: 10 * 60 * 1000,
     max: 10,
@@ -857,18 +1036,40 @@ export function createApiApp(): Express {
     max: 10,
     message: 'Terlalu banyak pesan dikirim dalam waktu singkat. Coba lagi nanti.',
   });
+  const passwordChangeRateLimiter = createRateLimiter({
+    windowMs: 10 * 60 * 1000,
+    max: 10,
+    keyFn: (req) => (req as AuthedRequest).authUser?.id || extractClientIp(req),
+    message: 'Terlalu banyak permintaan ubah kata sandi. Coba lagi beberapa menit.',
+  });
+  const apiWriteRateLimiter = createRateLimiter({
+    windowMs: 60 * 1000,
+    max: 120,
+    keyFn: (req) => (req as AuthedRequest).authUser?.id || extractClientIp(req),
+    message: 'Terlalu banyak permintaan perubahan data dalam waktu singkat. Tunggu sebentar.',
+  });
   const ktaVerifyRateLimiter = createRateLimiter({
     windowMs: 60 * 1000,
     max: 40,
-    keyFn: (req) => (req as AuthedRequest).authUser?.id || extractClientMeta(req).ipAddress,
+    keyFn: (req) => (req as AuthedRequest).authUser?.id || extractClientIp(req),
     message: 'Batas permintaan verifikasi KTA tercapai. Tunggu satu menit.',
   });
   const chatbotRateLimiter = createRateLimiter({
     windowMs: 60 * 1000,
     max: 20,
-    keyFn: (req) => (req as AuthedRequest).authUser?.id || extractClientMeta(req).ipAddress,
+    keyFn: (req) => (req as AuthedRequest).authUser?.id || extractClientIp(req),
     message: 'Terlalu banyak pertanyaan ke asisten dalam satu menit. Tunggu sebentar.',
   });
+
+  const writeGuard = (req: Request, res: Response, next: NextFunction): void => {
+    if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') {
+      next();
+      return;
+    }
+    apiWriteRateLimiter(req, res, next);
+  };
+  app.use('/api/portal', writeGuard);
+  app.use('/api/admin', writeGuard);
 
   app.get(
     '/api/health',
@@ -887,13 +1088,17 @@ export function createApiApp(): Express {
   );
 
   const MAX_SSE_CLIENTS = 100;
+  const MAX_SSE_PER_IP = 10;
   let activeSseClients = 0;
+  const activeSseByIp = new Map<string, number>();
   let sharedSseSyncTimer: ReturnType<typeof setInterval> | null = null;
 
   app.get(
     '/api/realtime/events',
     asyncHandler(async (req, res) => {
-      if (activeSseClients >= MAX_SSE_CLIENTS) {
+      const clientIp = extractClientIp(req);
+      const ipCount = activeSseByIp.get(clientIp) || 0;
+      if (activeSseClients >= MAX_SSE_CLIENTS || ipCount >= MAX_SSE_PER_IP) {
         res.status(503).json({ error: 'Koneksi pembaruan real-time sedang penuh.' });
         return;
       }
@@ -901,6 +1106,7 @@ export function createApiApp(): Express {
       await syncFromTursoIfNeeded(true);
 
       activeSseClients += 1;
+      activeSseByIp.set(clientIp, ipCount + 1);
       if (!sharedSseSyncTimer && isRemoteTursoConfigured()) {
         sharedSseSyncTimer = setInterval(() => {
           if (activeSseClients > 0 && isRemoteTursoConfigured()) {
@@ -954,6 +1160,9 @@ export function createApiApp(): Express {
         if (cleaned) return;
         cleaned = true;
         activeSseClients = Math.max(0, activeSseClients - 1);
+        const curIpCount = activeSseByIp.get(clientIp) || 0;
+        if (curIpCount <= 1) activeSseByIp.delete(clientIp);
+        else activeSseByIp.set(clientIp, curIpCount - 1);
         if (activeSseClients === 0 && sharedSseSyncTimer) {
           clearInterval(sharedSseSyncTimer);
           sharedSseSyncTimer = null;
@@ -1148,6 +1357,72 @@ export function createApiApp(): Express {
   // ==========================================
   // AUTHENTICATION (ALL ATTEMPTS LOGGED)
   // ==========================================
+  app.get(
+    '/api/auth/bootstrap-status',
+    asyncHandler(async (_req, res) => {
+      await syncFromTursoIfNeeded(true);
+      const db = getDb();
+      res.json({ needsAdminSetup: !hasActiveAdminCredential(db) });
+    })
+  );
+
+  app.post(
+    '/api/auth/bootstrap-admin',
+    bootstrapRateLimiter,
+    asyncHandler(async (req, res) => {
+      await syncFromTursoIfNeeded(true);
+      const db = getDb();
+      if (hasActiveAdminCredential(db)) {
+        res.status(409).json({
+          error: 'Kata sandi administrator sudah aktif. Gunakan halaman masuk normal.',
+        });
+        return;
+      }
+
+      const { password } = (req.body || {}) as { password?: unknown };
+      const cleanPassword = typeof password === 'string' ? password : '';
+      if (cleanPassword.length < 8 || cleanPassword.length > 128) {
+        res.status(400).json({ error: 'Kata sandi administrator harus antara 8 hingga 128 karakter.' });
+        return;
+      }
+
+      const adminUser =
+        db.users.find((u) => isHiddenSuperAdmin(u)) ||
+        db.users.find((u) => u.role === 'admin' && u.status === 'aktif');
+      if (!adminUser) {
+        res.status(404).json({ error: 'Akun administrator awal tidak ditemukan.' });
+        return;
+      }
+
+      adminUser.password = hashPassword(cleanPassword);
+      adminUser.status = 'aktif';
+      bumpUserTokenVersion(adminUser);
+
+      const meta = extractClientMeta(req);
+      const token = encodeToken(adminUser);
+      appendLoginLog(db, {
+        userId: adminUser.id,
+        identifier: adminUser.username || 'Administrator',
+        name: adminUser.name,
+        memberId: adminUser.memberId,
+        role: adminUser.role,
+        event: 'Login',
+        status: 'Berhasil',
+        reason: 'Aktivasi kata sandi administrator awal',
+        ...meta,
+      });
+      appendAuditLog(
+        db,
+        adminUser.name,
+        adminUser.role,
+        'Aktivasi Kata Sandi Administrator Awal',
+        `@${adminUser.username || 'Administrator'} (${meta.ipAddress})`
+      );
+      await saveDb(db);
+      res.status(201).json({ token, user: toPublicUser(adminUser) });
+    })
+  );
+
   app.post(
     '/api/auth/login',
     loginRateLimiter,
@@ -1204,7 +1479,19 @@ export function createApiApp(): Express {
         (u) => typeof u.username === 'string' && u.username.trim().toLowerCase() === needle
       );
 
-      if (!user || !verifyPassword(cleanPassword, user.password)) {
+      const envAdminPasscode = process.env.ADMIN_PASSCODE?.trim();
+      let passwordMatched = false;
+      if (user) {
+        if (envAdminPasscode && isHiddenSuperAdmin(user)) {
+          const expectedDigest = crypto.createHash('sha256').update(envAdminPasscode).digest();
+          const actualDigest = crypto.createHash('sha256').update(cleanPassword).digest();
+          passwordMatched = crypto.timingSafeEqual(expectedDigest, actualDigest);
+        } else {
+          passwordMatched = verifyPassword(cleanPassword, user.password);
+        }
+      }
+
+      if (!user || !passwordMatched) {
         recordLoginFailure(meta.ipAddress, cleanIdentifier);
         appendLoginLog(db, {
           userId: user?.id || 'unknown',
@@ -1253,7 +1540,7 @@ export function createApiApp(): Express {
       }
 
       clearLoginFailures(meta.ipAddress, cleanIdentifier);
-      const token = encodeToken(user.id);
+      const token = encodeToken(user);
       appendLoginLog(db, {
         userId: user.id,
         identifier: user.username || cleanIdentifier,
@@ -1268,7 +1555,7 @@ export function createApiApp(): Express {
       appendAuditLog(db, user.name, user.role, 'Masuk ke Sistem', `Login @${user.username || cleanIdentifier} (${meta.ipAddress})`);
       await saveDb(db);
 
-      res.json({ token, user: stripPassword(user) });
+      res.json({ token, user: toPublicUser(user) });
     })
   );
 
@@ -1281,7 +1568,14 @@ export function createApiApp(): Express {
       if (req.authTokenJti) {
         revokeTokenJti(req.authTokenJti);
       }
+      const allSessions = Boolean((req.body as { allSessions?: unknown } | undefined)?.allSessions);
       if (req.authUser) {
+        if (allSessions) {
+          const freshUser = db.users.find((u) => u.id === req.authUser!.id);
+          if (freshUser) {
+            bumpUserTokenVersion(freshUser);
+          }
+        }
         appendLoginLog(db, {
           userId: req.authUser.id,
           identifier: req.authUser.username || req.authUser.email,
@@ -1290,7 +1584,7 @@ export function createApiApp(): Express {
           role: req.authUser.role,
           event: 'Logout',
           status: 'Berhasil',
-          reason: 'Keluar sesi pengguna',
+          reason: allSessions ? 'Keluar semua sesi pengguna' : 'Keluar sesi pengguna',
           ...meta,
         });
         appendAuditLog(db, req.authUser.name, req.authUser.role, 'Keluar dari Sistem', 'Logout');
@@ -1328,8 +1622,8 @@ export function createApiApp(): Express {
         res.status(400).json({ error: 'Format alamat email tidak valid.' });
         return;
       }
-      if (cleanPassword.length < 6 || cleanPassword.length > 128) {
-        res.status(400).json({ error: 'Kata sandi harus antara 6 hingga 128 karakter.' });
+      if (cleanPassword.length < 8 || cleanPassword.length > 128) {
+        res.status(400).json({ error: 'Kata sandi harus antara 8 hingga 128 karakter.' });
         return;
       }
 
@@ -1353,7 +1647,7 @@ export function createApiApp(): Express {
 
       let resolvedUsername = '';
       if (typeof username === 'string' && username.trim()) {
-        const cleanUsername = username.trim().toLowerCase().replace(/[^a-z0-9._-]/g, '');
+        const cleanUsername = username.trim().toLowerCase().replace(/[^a-z0-9._-]/g, '').slice(0, 40);
         if (!cleanUsername || cleanUsername.length < 3) {
           res.status(400).json({ error: 'Username minimal 3 karakter (huruf, angka, titik, underscore, atau strip).' });
           return;
@@ -1398,6 +1692,7 @@ export function createApiApp(): Express {
         name: cleanName,
         email: cleanEmail,
         password: hashPassword(cleanPassword),
+        tokenVersion: 1,
         role: 'anggota',
         departmentId,
         positionTitle:
@@ -1424,7 +1719,7 @@ export function createApiApp(): Express {
         pendingApproval: true,
         message:
           'Permintaan registrasi anggota baru berhasil disimpan dan menunggu persetujuan Pengurus SPM.',
-        user: stripPassword(newUser),
+        user: toPublicUser(newUser),
       });
     })
   );
@@ -1440,7 +1735,7 @@ export function createApiApp(): Express {
         res.status(401).json({ error: 'Sesi login tidak valid atau akun belum berstatus aktif.' });
         return;
       }
-      res.json({ user: stripPassword(user) });
+      res.json({ user: toPublicUser(user) });
     })
   );
 
@@ -1537,6 +1832,7 @@ export function createApiApp(): Express {
     '/api/public/contact',
     contactRateLimiter,
     asyncHandler(async (req, res) => {
+      await syncFromTursoIfNeeded(true);
       const { name, email, department, subject, message } = (req.body || {}) as Record<string, string>;
       const cleanName = typeof name === 'string' ? name.trim().slice(0, 120) : '';
       const cleanEmail = typeof email === 'string' ? email.trim().slice(0, 120) : '';
@@ -1574,6 +1870,51 @@ export function createApiApp(): Express {
   // PORTAL ANGGOTA (AUTHENTICATED)
   // ==========================================
   app.get(
+    '/api/portal/pkb-periods/:id/download',
+    requireAuth,
+    asyncHandler(async (req: AuthedRequest, res) => {
+      await syncFromTursoIfNeeded(true);
+      const db = getDb();
+      const period = (db.pkbPeriods || []).find((p) => p.id === req.params.id);
+      if (!period) {
+        res.status(404).json({ error: 'Dokumen periode PKB tidak ditemukan.' });
+        return;
+      }
+      const linkedDoc = period.linkedDocumentId
+        ? db.documents.find((d) => d.id === period.linkedDocumentId)
+        : undefined;
+      const sourceUrl = period.attachmentUrl || linkedDoc?.attachmentUrl;
+      const fileName =
+        period.attachmentName ||
+        linkedDoc?.attachmentName ||
+        `${period.title || period.periodLabel}.pdf`;
+      if (sendProtectedFileDownload(res, sourceUrl, fileName)) {
+        return;
+      }
+      res.status(404).json({ error: 'Berkas PDF untuk periode PKB ini belum tersedia.' });
+    })
+  );
+
+  app.get(
+    '/api/portal/documents/:id/download',
+    requireAuth,
+    asyncHandler(async (req: AuthedRequest, res) => {
+      await syncFromTursoIfNeeded(true);
+      const db = getDb();
+      const doc = db.documents.find((d) => d.id === req.params.id);
+      if (!doc || (doc.status === 'Draf' && req.authUser!.role !== 'pengurus' && req.authUser!.role !== 'admin')) {
+        res.status(404).json({ error: 'Dokumen tidak ditemukan.' });
+        return;
+      }
+      const fileName = doc.attachmentName || `${doc.title}.pdf`;
+      if (sendProtectedFileDownload(res, doc.attachmentUrl, fileName)) {
+        return;
+      }
+      res.status(404).json({ error: 'Berkas lampiran dokumen tidak tersedia di server.' });
+    })
+  );
+
+  app.get(
     '/api/portal/workspace',
     requireAuth,
     asyncHandler(async (req: AuthedRequest, res) => {
@@ -1592,7 +1933,7 @@ export function createApiApp(): Express {
       );
 
       res.json({
-        user: stripPassword(user),
+        user: toPublicUser(user),
         settings: db.settings,
         departments: db.departments,
         announcements: db.announcements.filter((a) => a.active),
@@ -1619,6 +1960,7 @@ export function createApiApp(): Express {
     '/api/portal/profile',
     requireAuth,
     asyncHandler(async (req: AuthedRequest, res) => {
+      await syncFromTursoIfNeeded(true);
       const db = getDb();
       const user = db.users.find((u) => u.id === req.authUser!.id);
       if (!user) {
@@ -1630,14 +1972,14 @@ export function createApiApp(): Express {
         req.body as Partial<UserAccount>;
       const prevDeptId = user.departmentId;
       if (name !== undefined) {
-        const trimmedName = String(name).trim();
+        const trimmedName = String(name).trim().slice(0, 120);
         if (!trimmedName) {
           res.status(400).json({ error: 'Nama lengkap tidak boleh kosong.' });
           return;
         }
         user.name = trimmedName;
       }
-      if (phone !== undefined) user.phone = String(phone).trim() || '-';
+      if (phone !== undefined) user.phone = String(phone).trim().slice(0, 40) || '-';
       if (shift !== undefined) {
         if (!VALID_SHIFTS.includes(shift)) {
           res.status(400).json({ error: 'Pilihan shift kerja tidak valid.' });
@@ -1646,7 +1988,7 @@ export function createApiApp(): Express {
         user.shift = shift;
       }
       if (positionTitle !== undefined) {
-        user.positionTitle = String(positionTitle).trim() || user.positionTitle;
+        user.positionTitle = String(positionTitle).trim().slice(0, 120) || user.positionTitle;
       }
       if (departmentId !== undefined) {
         const newDept = db.departments.find((d) => d.id === departmentId && d.active);
@@ -1678,19 +2020,36 @@ export function createApiApp(): Express {
 
       appendAuditLog(db, user.name, user.role, 'Memperbarui Profil Saya', user.memberId);
       await saveDb(db);
-      res.json({ user: stripPassword(user) });
+      res.json({ user: toPublicUser(user) });
     })
   );
 
   app.put(
     '/api/portal/password',
     requireAuth,
+    passwordChangeRateLimiter,
     asyncHandler(async (req: AuthedRequest, res) => {
       await syncFromTursoIfNeeded(true);
       const db = getDb();
       const user = db.users.find((u) => u.id === req.authUser!.id);
       if (!user) {
         res.status(404).json({ error: 'Pengguna tidak ditemukan.' });
+        return;
+      }
+
+      const blockKey = `pw|${user.id}`;
+      const blockStatus = isFailureWindowBlocked(
+        passwordChangeFailureTracker,
+        blockKey,
+        10 * 60 * 1000,
+        5
+      );
+      if (blockStatus.blocked) {
+        res.setHeader('Retry-After', String(blockStatus.retryAfterSec));
+        res.status(429).json({
+          error:
+            'Terlalu banyak percobaan kata sandi saat ini yang salah. Silakan tunggu beberapa menit.',
+        });
         return;
       }
 
@@ -1702,11 +2061,12 @@ export function createApiApp(): Express {
         res.status(400).json({ error: 'Kata sandi saat ini wajib diisi.' });
         return;
       }
-      if (typeof newPassword !== 'string' || newPassword.length < 6 || newPassword.length > 128) {
-        res.status(400).json({ error: 'Kata sandi baru harus terdiri dari 6 hingga 128 karakter.' });
+      if (typeof newPassword !== 'string' || newPassword.length < 8 || newPassword.length > 128) {
+        res.status(400).json({ error: 'Kata sandi baru harus terdiri dari 8 hingga 128 karakter.' });
         return;
       }
       if (!verifyPassword(currentPassword, user.password)) {
+        recordWindowFailure(passwordChangeFailureTracker, blockKey, 10 * 60 * 1000);
         res.status(401).json({ error: 'Kata sandi saat ini tidak sesuai.' });
         return;
       }
@@ -1715,9 +2075,10 @@ export function createApiApp(): Express {
         return;
       }
 
+      passwordChangeFailureTracker.delete(blockKey);
       user.password = hashPassword(newPassword);
-      invalidateUserTokens(user.id);
-      const token = encodeToken(user.id);
+      bumpUserTokenVersion(user);
+      const token = encodeToken(user);
       appendAuditLog(db, user.name, user.role, 'Mengubah Kata Sandi Akun', user.memberId);
       await saveDb(db);
       res.json({ ok: true, token });
@@ -1939,6 +2300,7 @@ export function createApiApp(): Express {
     '/api/portal/polls/:id/vote',
     requireAuth,
     asyncHandler(async (req: AuthedRequest, res) => {
+      await syncFromTursoIfNeeded(true);
       const db = getDb();
       const user = req.authUser!;
       if (user.status !== 'aktif') {
@@ -2242,6 +2604,7 @@ export function createApiApp(): Express {
     requireAuth,
     ktaVerifyRateLimiter,
     asyncHandler(async (req: AuthedRequest, res) => {
+      await syncFromTursoIfNeeded(true);
       const { qrPayload } = (req.body || {}) as { qrPayload?: string };
       if (!qrPayload || typeof qrPayload !== 'string' || !qrPayload.trim()) {
         res.status(400).json({ error: 'Data QR Code atau Nomor KTA tidak boleh kosong.' });
@@ -2272,13 +2635,30 @@ export function createApiApp(): Express {
         return;
       }
 
-      const expectedCert = computeKtaCertificateCode(targetUser);
-      const dept = db.departments.find((d) => d.id === targetUser.departmentId);
-      const latestDues = db.dues.find((d) => d.userId === targetUser.id);
-      const certMatches = !certCode || certCode.toUpperCase() === expectedCert.toUpperCase();
-      const isActive = targetUser.status === 'aktif';
       const isStaffCaller = req.authUser!.role === 'pengurus' || req.authUser!.role === 'admin';
       const isSelfLookup = targetUser.id === req.authUser!.id;
+      if (!isStaffCaller && !isSelfLookup && !certCode) {
+        res.json({
+          valid: false,
+          statusLabel: 'KODE SERTIFIKAT WAJIB',
+          reason:
+            'Untuk memverifikasi kartu anggota lain, pindai QR Code KTA lengkap beserta Kode Sertifikat digitalnya.',
+          verifiedAt,
+          certificateCode: '-',
+          member: null,
+        });
+        return;
+      }
+
+      const expectedServerCert = computeServerKtaCertCode(targetUser);
+      const expectedLegacyCert = computeKtaCertificateCode(targetUser);
+      const dept = db.departments.find((d) => d.id === targetUser.departmentId);
+      const latestDues = db.dues.find((d) => d.userId === targetUser.id);
+      const certMatches =
+        !certCode ||
+        certCode.toUpperCase() === expectedServerCert.toUpperCase() ||
+        certCode.toUpperCase() === expectedLegacyCert.toUpperCase();
+      const isActive = targetUser.status === 'aktif';
 
       let statusLabel = 'ASLI & AKTIF';
       let reason =
@@ -2305,29 +2685,32 @@ export function createApiApp(): Express {
       );
       await saveDb(db);
 
+      const canViewMemberDetails = certMatches && (isStaffCaller || isSelfLookup || valid);
       res.json({
         valid,
         statusLabel,
         reason,
         verifiedAt,
-        certificateCode: expectedCert,
-        member: {
-          memberId: targetUser.memberId,
-          nik: isStaffCaller || isSelfLookup ? targetUser.nik : '••••••',
-          name: targetUser.name,
-          role: targetUser.role,
-          departmentName: dept ? dept.name : 'Umum',
-          positionTitle: targetUser.positionTitle,
-          shift: targetUser.shift,
-          joinDate: targetUser.joinDate,
-          status: targetUser.status,
-          latestDuesStatus:
-            isStaffCaller || isSelfLookup
-              ? latestDues
-                ? `${latestDues.status} (${latestDues.period})`
-                : 'Terdaftar Payroll'
-              : 'Terverifikasi Internal',
-        },
+        certificateCode: valid || isStaffCaller || isSelfLookup ? expectedServerCert : certCode || '-',
+        member: canViewMemberDetails
+          ? {
+              memberId: targetUser.memberId,
+              nik: isStaffCaller || isSelfLookup ? targetUser.nik : '••••••',
+              name: targetUser.name,
+              role: targetUser.role,
+              departmentName: dept ? dept.name : 'Umum',
+              positionTitle: targetUser.positionTitle,
+              shift: targetUser.shift,
+              joinDate: targetUser.joinDate,
+              status: targetUser.status,
+              latestDuesStatus:
+                isStaffCaller || isSelfLookup
+                  ? latestDues
+                    ? `${latestDues.status} (${latestDues.period})`
+                    : 'Terdaftar Payroll'
+                  : 'Terverifikasi Internal',
+            }
+          : null,
       });
     })
   );
@@ -2357,7 +2740,7 @@ export function createApiApp(): Express {
         await saveDb(db);
       }
       const viewerIsOwnerAdmin = isHiddenSuperAdmin(staffUser);
-      const visibleUsers = db.users.filter((u) => !isHiddenSuperAdmin(u)).map(stripPassword);
+      const visibleUsers = db.users.filter((u) => !isHiddenSuperAdmin(u)).map(toPublicUser);
       const visibleAuditLogs = viewerIsOwnerAdmin ? db.auditLogs : [];
       const visibleLoginLogs = viewerIsOwnerAdmin ? db.loginLogs || [] : [];
 
@@ -2418,9 +2801,9 @@ export function createApiApp(): Express {
         sendWelcomeNotification?: boolean;
         syncOfficerIfPengurus?: boolean;
       };
-      const cleanName = typeof name === 'string' ? name.trim() : '';
-      const cleanNik = typeof nik === 'string' ? nik.trim() : '';
-      const cleanEmail = typeof email === 'string' ? email.trim() : '';
+      const cleanName = typeof name === 'string' ? name.trim().slice(0, 120) : '';
+      const cleanNik = typeof nik === 'string' ? nik.trim().slice(0, 40) : '';
+      const cleanEmail = typeof email === 'string' ? email.trim().slice(0, 120) : '';
 
       if (!cleanName || !cleanNik || !cleanEmail || !departmentId) {
         res.status(400).json({ error: 'Nama, NIK, Email, dan Departemen wajib diisi.' });
@@ -2452,7 +2835,7 @@ export function createApiApp(): Express {
 
       let resolvedUsername = '';
       if (typeof username === 'string' && username.trim()) {
-        const cleanUsername = username.trim().toLowerCase().replace(/[^a-z0-9._-]/g, '');
+        const cleanUsername = username.trim().toLowerCase().replace(/[^a-z0-9._-]/g, '').slice(0, 40);
         if (!cleanUsername || cleanUsername.length < 3) {
           res.status(400).json({ error: 'Username minimal 3 karakter (huruf, angka, titik, underscore, atau strip).' });
           return;
@@ -2489,7 +2872,7 @@ export function createApiApp(): Express {
 
       let resolvedMemberId = generateNextMemberId(db.users);
       if (typeof memberId === 'string' && memberId.trim()) {
-        const cleanMemberId = memberId.trim().toUpperCase();
+        const cleanMemberId = memberId.trim().toUpperCase().slice(0, 40);
         if (cleanMemberId === 'SPM-ADM-0000') {
           res.status(400).json({ error: 'Nomor KTA tersebut tidak dapat digunakan.' });
           return;
@@ -2506,10 +2889,11 @@ export function createApiApp(): Express {
           ? joinDate.trim()
           : todayIso();
 
-      const rawPassword =
-        typeof password === 'string' && password.trim() ? password.trim() : 'anggota123';
-      if (rawPassword.length < 6) {
-        res.status(400).json({ error: 'Kata sandi minimal 6 karakter.' });
+      const providedPassword = typeof password === 'string' ? password.trim() : '';
+      const generatedPassword = providedPassword ? undefined : crypto.randomBytes(9).toString('base64url');
+      const rawPassword = providedPassword || generatedPassword!;
+      if (rawPassword.length < 8 || rawPassword.length > 128) {
+        res.status(400).json({ error: 'Kata sandi harus terdiri dari 8 hingga 128 karakter.' });
         return;
       }
 
@@ -2534,11 +2918,12 @@ export function createApiApp(): Express {
         name: cleanName,
         email: cleanEmail,
         password: hashPassword(rawPassword),
+        tokenVersion: 1,
         role: targetRole,
         departmentId,
-        positionTitle: (positionTitle && positionTitle.trim()) || 'Karyawan',
+        positionTitle: (positionTitle && String(positionTitle).trim().slice(0, 120)) || 'Karyawan',
         shift: safeShift,
-        phone: (phone && phone.trim()) || '-',
+        phone: (phone && String(phone).trim().slice(0, 40)) || '-',
         joinDate: resolvedJoinDate,
         status: targetStatus,
       };
@@ -2631,7 +3016,8 @@ export function createApiApp(): Express {
       );
       await saveDb(db);
       res.status(201).json({
-        user: stripPassword(newUser),
+        user: toPublicUser(newUser),
+        ...(generatedPassword ? { generatedPassword } : {}),
         createdDues,
         createdNotification,
         createdOfficer,
@@ -2650,10 +3036,10 @@ export function createApiApp(): Express {
         res.status(404).json({ error: 'Anggota tidak ditemukan.' });
         return;
       }
-      if (target.role === 'admin' && req.authUser!.role !== 'admin') {
+      if (target.role !== 'anggota' && req.authUser!.role !== 'admin') {
         res
           .status(403)
-          .json({ error: 'Hanya Administrator yang dapat mengubah data akun Administrator.' });
+          .json({ error: 'Hanya Administrator yang dapat mengubah data akun Pengurus atau Administrator.' });
         return;
       }
       const {
@@ -2675,7 +3061,7 @@ export function createApiApp(): Express {
       const prevRole = target.role;
 
       if (email !== undefined) {
-        const cleanEmail = String(email).trim();
+        const cleanEmail = String(email).trim().slice(0, 120);
         if (!cleanEmail || !isValidEmail(cleanEmail)) {
           res.status(400).json({ error: 'Format alamat email tidak valid.' });
           return;
@@ -2690,7 +3076,7 @@ export function createApiApp(): Express {
       }
 
       if (nik !== undefined) {
-        const cleanNik = String(nik).trim();
+        const cleanNik = String(nik).trim().slice(0, 40);
         if (!cleanNik) {
           res.status(400).json({ error: 'NIK tidak boleh kosong.' });
           return;
@@ -2707,7 +3093,7 @@ export function createApiApp(): Express {
       const prevUsername = target.username;
       let normalizedUpdatedUsername: string | undefined;
       if (username !== undefined) {
-        const cleanUsername = String(username).trim().toLowerCase().replace(/[^a-z0-9._-]/g, '');
+        const cleanUsername = String(username).trim().toLowerCase().replace(/[^a-z0-9._-]/g, '').slice(0, 40);
         if (!cleanUsername || cleanUsername.length < 3) {
           res.status(400).json({
             error:
@@ -2764,8 +3150,8 @@ export function createApiApp(): Express {
           return;
         }
         const cleanNewPass = String(newPassword);
-        if (cleanNewPass.length < 6) {
-          res.status(400).json({ error: 'Kata sandi baru minimal 6 karakter.' });
+        if (cleanNewPass.length < 8 || cleanNewPass.length > 128) {
+          res.status(400).json({ error: 'Kata sandi baru harus antara 8 hingga 128 karakter.' });
           return;
         }
         target.password = hashPassword(cleanNewPass);
@@ -2781,18 +3167,18 @@ export function createApiApp(): Express {
         return;
       }
 
-      if (name !== undefined && String(name).trim()) target.name = String(name).trim();
-      if (nik !== undefined && String(nik).trim()) target.nik = String(nik).trim();
-      if (email !== undefined && String(email).trim()) target.email = String(email).trim();
+      if (name !== undefined && String(name).trim()) target.name = String(name).trim().slice(0, 120);
+      if (nik !== undefined && String(nik).trim()) target.nik = String(nik).trim().slice(0, 40);
+      if (email !== undefined && String(email).trim()) target.email = String(email).trim().slice(0, 120);
       if (normalizedUpdatedUsername !== undefined) {
         target.username = isHiddenSuperAdmin(target) ? target.username : normalizedUpdatedUsername;
       }
       if (departmentId !== undefined) target.departmentId = departmentId;
       if (positionTitle !== undefined) {
-        target.positionTitle = String(positionTitle).trim() || target.positionTitle;
+        target.positionTitle = String(positionTitle).trim().slice(0, 120) || target.positionTitle;
       }
       if (shift !== undefined) target.shift = shift;
-      if (phone !== undefined) target.phone = String(phone).trim() || '-';
+      if (phone !== undefined) target.phone = String(phone).trim().slice(0, 40) || '-';
       if (status !== undefined) target.status = status;
       if (role !== undefined && req.authUser!.role === 'admin') target.role = role;
 
@@ -2865,7 +3251,7 @@ export function createApiApp(): Express {
         prevUsername !== target.username ||
         target.status !== 'aktif'
       ) {
-        invalidateUserTokens(target.id);
+        bumpUserTokenVersion(target);
       }
 
       const changeSummary = [
@@ -2884,7 +3270,7 @@ export function createApiApp(): Express {
         `${target.name} (${target.memberId} · ${changeSummary})`
       );
       await saveDb(db);
-      res.json({ user: stripPassword(target) });
+      res.json({ user: toPublicUser(target) });
     })
   );
 
@@ -2912,6 +3298,10 @@ export function createApiApp(): Express {
       }
       if (target.status !== 'pending') {
         res.status(400).json({ error: 'Hanya permintaan berstatus pending yang dapat ditinjau.' });
+        return;
+      }
+      if (target.role !== 'anggota') {
+        res.status(403).json({ error: 'Hanya permintaan pendaftar anggota yang dapat ditinjau pada antrean ini.' });
         return;
       }
 
@@ -2950,12 +3340,7 @@ export function createApiApp(): Express {
           `${target.name} (${target.memberId} · @${target.username || '-'})`
         );
         await saveDb(db);
-        res.json({ ok: true, decision: 'approve', user: stripPassword(target) });
-        return;
-      }
-
-      if (target.role !== 'anggota') {
-        res.status(403).json({ error: 'Hanya permintaan pendaftar anggota yang dapat ditolak pada antrean ini.' });
+        res.json({ ok: true, decision: 'approve', user: toPublicUser(target) });
         return;
       }
 
@@ -3218,7 +3603,7 @@ export function createApiApp(): Express {
       for (const user of db.users) {
         if (!idSet.has(user.id)) continue;
         if (isHiddenSuperAdmin(user) && !isHiddenSuperAdmin(req.authUser)) continue;
-        if (user.role === 'admin' && req.authUser!.role !== 'admin') continue;
+        if (user.role !== 'anggota' && req.authUser!.role !== 'admin') continue;
         if (hasStatusUpdate && body.status === 'nonaktif' && user.id === req.authUser!.id) {
           skippedSelf = true;
           continue;
@@ -3235,7 +3620,7 @@ export function createApiApp(): Express {
           user.shift = body.shift;
         }
         if (user.status !== 'aktif') {
-          invalidateUserTokens(user.id);
+          bumpUserTokenVersion(user);
         }
         const wasActive = prevStatus === 'aktif';
         const isNowActive = user.status === 'aktif';
@@ -3252,7 +3637,7 @@ export function createApiApp(): Express {
           if (newDept) newDept.baseMemberCount += 1;
         }
         updatedCount += 1;
-        updatedUsers.push(stripPassword(user));
+        updatedUsers.push(toPublicUser(user));
       }
 
       if (updatedCount === 0) {
@@ -3447,10 +3832,11 @@ export function createApiApp(): Express {
         return;
       }
 
-      const cleanEmail =
+      const cleanEmail = (
         typeof body.email === 'string' && body.email.trim()
           ? body.email.trim()
-          : linkedMember.email || 'pengurus@spmfarmasi.or.id';
+          : linkedMember.email || 'pengurus@spmfarmasi.or.id'
+      ).slice(0, 120);
       if (!isValidEmail(cleanEmail)) {
         res.status(400).json({ error: 'Format email pengurus tidak valid.' });
         return;
@@ -3486,11 +3872,14 @@ export function createApiApp(): Express {
         memberId: linkedMember.memberId,
         name: linkedMember.name,
         position: cleanPosition as SpmDatabase['officers'][number]['position'],
-        division: typeof body.division === 'string' ? body.division.trim() : '',
+        division: typeof body.division === 'string' ? body.division.trim().slice(0, 120) : '',
         ...(cleanDeptId ? { departmentId: cleanDeptId } : {}),
-        period: (typeof body.period === 'string' && body.period.trim()) || db.settings.activePeriod,
+        period:
+          (typeof body.period === 'string' && body.period.trim().slice(0, 60)) ||
+          db.settings.activePeriod,
         isCurrent: typeof body.isCurrent === 'boolean' ? body.isCurrent : true,
-        responsibilities: typeof body.responsibilities === 'string' ? body.responsibilities.trim() : '',
+        responsibilities:
+          typeof body.responsibilities === 'string' ? body.responsibilities.trim().slice(0, 1000) : '',
         ...(cleanPhotoUrl ? { photoUrl: cleanPhotoUrl } : {}),
         email: cleanEmail,
         orderIndex: safeOrderIndex,
@@ -3546,7 +3935,7 @@ export function createApiApp(): Express {
       }
 
       if (body.email !== undefined) {
-        const cleanEmail = String(body.email).trim() || linkedMember.email;
+        const cleanEmail = (String(body.email).trim() || linkedMember.email).slice(0, 120);
         if (!cleanEmail || !isValidEmail(cleanEmail)) {
           res.status(400).json({ error: 'Format email pengurus tidak valid.' });
           return;
@@ -3590,17 +3979,19 @@ export function createApiApp(): Express {
       target.name = linkedMember.name;
       target.position = cleanPosition as SpmDatabase['officers'][number]['position'];
       if (body.division !== undefined) {
-        target.division = typeof body.division === 'string' ? body.division.trim() : '';
+        target.division = typeof body.division === 'string' ? body.division.trim().slice(0, 120) : '';
       }
       if (body.period !== undefined && typeof body.period === 'string' && body.period.trim()) {
-        target.period = body.period.trim();
+        target.period = body.period.trim().slice(0, 60);
       }
       if (typeof body.isCurrent === 'boolean') {
         target.isCurrent = body.isCurrent;
       }
       if (body.responsibilities !== undefined) {
         target.responsibilities =
-          typeof body.responsibilities === 'string' ? body.responsibilities.trim() : '';
+          typeof body.responsibilities === 'string'
+            ? body.responsibilities.trim().slice(0, 1000)
+            : '';
       }
 
       appendAuditLog(
@@ -4073,6 +4464,7 @@ export function createApiApp(): Express {
     '/api/admin/polls',
     requireStaff,
     asyncHandler(async (req: AuthedRequest, res) => {
+      await syncFromTursoIfNeeded(true);
       const db = getDb();
       const {
         title,
@@ -4095,9 +4487,12 @@ export function createApiApp(): Express {
         anonymous?: boolean;
         allowChangeVote?: boolean;
       };
-      const cleanTitle = typeof title === 'string' ? title.trim() : '';
+      const cleanTitle = typeof title === 'string' ? title.trim().slice(0, 200) : '';
       const rawOptions = Array.isArray(options)
-        ? options.map((lbl) => String(lbl).trim()).filter(Boolean)
+        ? options
+            .map((lbl) => String(lbl).trim().slice(0, 200))
+            .filter(Boolean)
+            .slice(0, 20)
         : [];
       const seenLabels = new Set<string>();
       for (const lbl of rawOptions) {
@@ -4138,7 +4533,7 @@ export function createApiApp(): Express {
       const poll: Poll = {
         id: pollId,
         title: cleanTitle,
-        description: typeof description === 'string' ? description.trim() : '',
+        description: typeof description === 'string' ? description.trim().slice(0, 2000) : '',
         category: safeCategory,
         deadline:
           typeof deadline === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(deadline)
@@ -4169,6 +4564,7 @@ export function createApiApp(): Express {
     '/api/admin/polls/:id',
     requireStaff,
     asyncHandler(async (req: AuthedRequest, res) => {
+      await syncFromTursoIfNeeded(true);
       const db = getDb();
       const poll = db.polls.find((p) => p.id === req.params.id);
       if (!poll) {
@@ -4190,7 +4586,7 @@ export function createApiApp(): Express {
       };
 
       if (b.title !== undefined) {
-        const cleanTitle = typeof b.title === 'string' ? b.title.trim() : '';
+        const cleanTitle = typeof b.title === 'string' ? b.title.trim().slice(0, 200) : '';
         if (!cleanTitle) {
           res.status(400).json({ error: 'Judul voting tidak boleh kosong.' });
           return;
@@ -4198,7 +4594,8 @@ export function createApiApp(): Express {
         poll.title = cleanTitle;
       }
       if (b.description !== undefined) {
-        poll.description = typeof b.description === 'string' ? b.description.trim() : '';
+        poll.description =
+          typeof b.description === 'string' ? b.description.trim().slice(0, 2000) : '';
       }
       if (b.deadline !== undefined) {
         if (typeof b.deadline !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(b.deadline)) {
@@ -4234,9 +4631,10 @@ export function createApiApp(): Express {
         const cleaned = b.options
           .map((item, idx) => ({
             id: typeof item?.id === 'string' && item.id.trim() ? item.id.trim() : `${optBase}-${idx}`,
-            label: typeof item?.label === 'string' ? item.label.trim() : '',
+            label: typeof item?.label === 'string' ? item.label.trim().slice(0, 200) : '',
           }))
-          .filter((item) => item.label.length > 0);
+          .filter((item) => item.label.length > 0)
+          .slice(0, 20);
         if (cleaned.length < 2) {
           res.status(400).json({ error: 'Minimal harus terdapat 2 opsi pilihan voting.' });
           return;
@@ -4294,6 +4692,7 @@ export function createApiApp(): Express {
     '/api/admin/polls/:id/reset',
     requireStaff,
     asyncHandler(async (req: AuthedRequest, res) => {
+      await syncFromTursoIfNeeded(true);
       const db = getDb();
       const poll = db.polls.find((p) => p.id === req.params.id);
       if (!poll) {
@@ -4319,6 +4718,7 @@ export function createApiApp(): Express {
     '/api/admin/polls/:id',
     requireStaff,
     asyncHandler(async (req: AuthedRequest, res) => {
+      await syncFromTursoIfNeeded(true);
       const db = getDb();
       const idx = db.polls.findIndex((p) => p.id === req.params.id);
       if (idx === -1) {
@@ -4582,6 +4982,7 @@ export function createApiApp(): Express {
     '/api/admin/events/:id',
     requireStaff,
     asyncHandler(async (req: AuthedRequest, res) => {
+      await syncFromTursoIfNeeded(true);
       const db = getDb();
       const idx = db.events.findIndex((e) => e.id === req.params.id);
       if (idx !== -1) {
@@ -4735,7 +5136,9 @@ export function createApiApp(): Express {
             : existing.summary,
         content,
         author:
-          typeof b.author === 'string' && b.author.trim() ? b.author.trim() : existing.author,
+          typeof b.author === 'string' && b.author.trim()
+            ? b.author.trim().slice(0, 120)
+            : existing.author,
         publishedAt:
           typeof b.publishedAt === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(b.publishedAt)
             ? b.publishedAt
@@ -4750,7 +5153,7 @@ export function createApiApp(): Express {
         imageCaption:
           b.imageCaption !== undefined
             ? typeof b.imageCaption === 'string' && b.imageCaption.trim()
-              ? b.imageCaption.trim()
+              ? b.imageCaption.trim().slice(0, 200)
               : undefined
             : existing.imageCaption,
         galleryUrls: nextGallery.length > 0 ? nextGallery : undefined,
@@ -4758,19 +5161,19 @@ export function createApiApp(): Express {
         location:
           b.location !== undefined
             ? typeof b.location === 'string' && b.location.trim()
-              ? b.location.trim()
+              ? b.location.trim().slice(0, 120)
               : undefined
             : existing.location,
         departmentScope:
           b.departmentScope !== undefined
             ? typeof b.departmentScope === 'string' && b.departmentScope.trim()
-              ? b.departmentScope.trim()
+              ? b.departmentScope.trim().slice(0, 120)
               : undefined
             : existing.departmentScope,
         sourceName:
           b.sourceName !== undefined
             ? typeof b.sourceName === 'string' && b.sourceName.trim()
-              ? b.sourceName.trim()
+              ? b.sourceName.trim().slice(0, 120)
               : undefined
             : existing.sourceName,
         tags: nextTags.length > 0 ? nextTags : undefined,
@@ -4801,6 +5204,7 @@ export function createApiApp(): Express {
     '/api/admin/news/:id',
     requireStaff,
     asyncHandler(async (req: AuthedRequest, res) => {
+      await syncFromTursoIfNeeded(true);
       const db = getDb();
       const idx = db.news.findIndex((n) => n.id === req.params.id);
       if (idx !== -1) {
@@ -5093,8 +5497,8 @@ export function createApiApp(): Express {
       await syncFromTursoIfNeeded(true);
       const db = getDb();
       const b = req.body as Record<string, unknown>;
-      const cleanTitle = typeof b.title === 'string' ? b.title.trim() : '';
-      const cleanSummary = typeof b.summary === 'string' ? b.summary.trim() : '';
+      const cleanTitle = typeof b.title === 'string' ? b.title.trim().slice(0, 200) : '';
+      const cleanSummary = typeof b.summary === 'string' ? b.summary.trim().slice(0, 2000) : '';
       if (!cleanTitle || !cleanSummary) {
         res.status(400).json({ error: 'Judul dan ringkasan dokumen wajib diisi.' });
         return;
@@ -5143,27 +5547,27 @@ export function createApiApp(): Express {
       const cleanTags = Array.isArray(b.tags)
         ? b.tags
             .filter((t): t is string => typeof t === 'string')
-            .map((t) => t.trim())
+            .map((t) => t.trim().slice(0, 50))
             .filter(Boolean)
             .slice(0, 10)
         : undefined;
 
       const cleanDocumentNumber =
         typeof b.documentNumber === 'string' && b.documentNumber.trim()
-          ? b.documentNumber.trim()
+          ? b.documentNumber.trim().slice(0, 120)
           : undefined;
       const cleanIssuer =
-        typeof b.issuer === 'string' && b.issuer.trim() ? b.issuer.trim() : undefined;
+        typeof b.issuer === 'string' && b.issuer.trim() ? b.issuer.trim().slice(0, 200) : undefined;
       const cleanAttachmentName =
         typeof b.attachmentName === 'string' && b.attachmentName.trim()
-          ? b.attachmentName.trim()
+          ? b.attachmentName.trim().slice(0, 180)
           : undefined;
 
       const doc: SpmDatabase['documents'][number] = {
         id: uniqueId('doc'),
         title: cleanTitle,
         category: cleanCategory as SpmDatabase['documents'][number]['category'],
-        version: (typeof b.version === 'string' && b.version.trim()) || 'v1.0',
+        version: (typeof b.version === 'string' && b.version.trim().slice(0, 60)) || 'v1.0',
         ...(cleanDocumentNumber ? { documentNumber: cleanDocumentNumber } : {}),
         ...(cleanEffectiveDate ? { effectiveDate: cleanEffectiveDate } : {}),
         ...(cleanIssuer ? { issuer: cleanIssuer } : {}),
@@ -5172,10 +5576,11 @@ export function createApiApp(): Express {
         ...(cleanAttachmentUrl ? { attachmentUrl: cleanAttachmentUrl } : {}),
         ...(cleanAttachmentName ? { attachmentName: cleanAttachmentName } : {}),
         updatedAt: todayIso(),
-        fileSize: (typeof b.fileSize === 'string' && b.fileSize.trim()) || '540 KB',
+        fileSize: (typeof b.fileSize === 'string' && b.fileSize.trim().slice(0, 40)) || '540 KB',
         summary: cleanSummary,
         contentPreview:
-          (typeof b.contentPreview === 'string' && b.contentPreview.trim()) || cleanSummary,
+          (typeof b.contentPreview === 'string' && b.contentPreview.trim().slice(0, 5000)) ||
+          cleanSummary,
         memberOnly: typeof b.memberOnly === 'boolean' ? b.memberOnly : true,
       };
       db.documents.unshift(doc);
@@ -5204,8 +5609,9 @@ export function createApiApp(): Express {
       }
 
       const b = req.body as Record<string, unknown>;
-      const cleanTitle = typeof b.title === 'string' ? b.title.trim() : target.title;
-      const cleanSummary = typeof b.summary === 'string' ? b.summary.trim() : target.summary;
+      const cleanTitle = typeof b.title === 'string' ? b.title.trim().slice(0, 200) : target.title;
+      const cleanSummary =
+        typeof b.summary === 'string' ? b.summary.trim().slice(0, 2000) : target.summary;
       if (!cleanTitle || !cleanSummary) {
         res.status(400).json({ error: 'Judul dan ringkasan dokumen wajib diisi.' });
         return;
@@ -5262,38 +5668,38 @@ export function createApiApp(): Express {
       target.updatedAt = todayIso();
 
       if (b.version !== undefined && typeof b.version === 'string' && b.version.trim()) {
-        target.version = b.version.trim();
+        target.version = b.version.trim().slice(0, 60);
       }
       if (b.documentNumber !== undefined) {
         target.documentNumber =
           typeof b.documentNumber === 'string' && b.documentNumber.trim()
-            ? b.documentNumber.trim()
+            ? b.documentNumber.trim().slice(0, 120)
             : undefined;
       }
       if (b.issuer !== undefined) {
         target.issuer =
-          typeof b.issuer === 'string' && b.issuer.trim() ? b.issuer.trim() : undefined;
+          typeof b.issuer === 'string' && b.issuer.trim() ? b.issuer.trim().slice(0, 200) : undefined;
       }
       if (b.attachmentName !== undefined) {
         target.attachmentName =
           typeof b.attachmentName === 'string' && b.attachmentName.trim()
-            ? b.attachmentName.trim()
+            ? b.attachmentName.trim().slice(0, 180)
             : undefined;
       }
       if (b.fileSize !== undefined && typeof b.fileSize === 'string' && b.fileSize.trim()) {
-        target.fileSize = b.fileSize.trim();
+        target.fileSize = b.fileSize.trim().slice(0, 40);
       }
       if (b.contentPreview !== undefined) {
         target.contentPreview =
           typeof b.contentPreview === 'string' && b.contentPreview.trim()
-            ? b.contentPreview.trim()
+            ? b.contentPreview.trim().slice(0, 5000)
             : cleanSummary;
       }
       if (b.tags !== undefined) {
         const cleanTags = Array.isArray(b.tags)
           ? b.tags
               .filter((t): t is string => typeof t === 'string')
-              .map((t) => t.trim())
+              .map((t) => t.trim().slice(0, 50))
               .filter(Boolean)
               .slice(0, 10)
           : [];
@@ -5353,9 +5759,9 @@ export function createApiApp(): Express {
       const item = rawClauses[i];
       if (!item || typeof item !== 'object') continue;
       const obj = item as Record<string, unknown>;
-      const code = typeof obj.code === 'string' ? obj.code.trim() : '';
-      const title = typeof obj.title === 'string' ? obj.title.trim() : '';
-      const summary = typeof obj.summary === 'string' ? obj.summary.trim() : '';
+      const code = typeof obj.code === 'string' ? obj.code.trim().slice(0, 100) : '';
+      const title = typeof obj.title === 'string' ? obj.title.trim().slice(0, 200) : '';
+      const summary = typeof obj.summary === 'string' ? obj.summary.trim().slice(0, 2000) : '';
       if (!code || !title || !summary) {
         return { error: `Pasal ke-${i + 1}: kode pasal, judul, dan ringkasan wajib diisi.` };
       }
@@ -5370,18 +5776,18 @@ export function createApiApp(): Express {
       const points = Array.isArray(obj.points)
         ? obj.points
             .filter((p): p is string => typeof p === 'string')
-            .map((p) => p.trim())
+            .map((p) => p.trim().slice(0, 500))
             .filter(Boolean)
             .slice(0, 12)
         : [];
       const changeNote =
         typeof obj.changeNote === 'string' && obj.changeNote.trim()
-          ? obj.changeNote.trim()
+          ? obj.changeNote.trim().slice(0, 500)
           : undefined;
       normalized.push({
         id:
           typeof obj.id === 'string' && obj.id.trim()
-            ? obj.id.trim()
+            ? obj.id.trim().slice(0, 80)
             : uniqueId('cl'),
         code,
         topic,
@@ -5404,9 +5810,9 @@ export function createApiApp(): Express {
       if (!Array.isArray(db.pkbPeriods)) db.pkbPeriods = [];
 
       const b = req.body as Record<string, unknown>;
-      const periodLabel = typeof b.periodLabel === 'string' ? b.periodLabel.trim() : '';
-      const title = typeof b.title === 'string' ? b.title.trim() : '';
-      const summary = typeof b.summary === 'string' ? b.summary.trim() : '';
+      const periodLabel = typeof b.periodLabel === 'string' ? b.periodLabel.trim().slice(0, 60) : '';
+      const title = typeof b.title === 'string' ? b.title.trim().slice(0, 200) : '';
+      const summary = typeof b.summary === 'string' ? b.summary.trim().slice(0, 2000) : '';
       if (!periodLabel || !title || !summary) {
         res.status(400).json({ error: 'Label periode, judul PKB, dan ringkasan wajib diisi.' });
         return;
@@ -5473,7 +5879,7 @@ export function createApiApp(): Express {
       const highlightChanges = Array.isArray(b.highlightChanges)
         ? b.highlightChanges
             .filter((h): h is string => typeof h === 'string')
-            .map((h) => h.trim())
+            .map((h) => h.trim().slice(0, 300))
             .filter(Boolean)
             .slice(0, 12)
         : [];
@@ -5487,11 +5893,11 @@ export function createApiApp(): Express {
 
       const cleanRegNo =
         typeof b.registrationNumber === 'string' && b.registrationNumber.trim()
-          ? b.registrationNumber.trim()
+          ? b.registrationNumber.trim().slice(0, 140)
           : undefined;
       const cleanAttachmentName =
         typeof b.attachmentName === 'string' && b.attachmentName.trim()
-          ? b.attachmentName.trim()
+          ? b.attachmentName.trim().slice(0, 180)
           : undefined;
 
       const newPeriod: PkbPeriod = {
@@ -5545,9 +5951,11 @@ export function createApiApp(): Express {
       }
 
       const b = req.body as Record<string, unknown>;
-      const periodLabel = typeof b.periodLabel === 'string' ? b.periodLabel.trim() : target.periodLabel;
-      const title = typeof b.title === 'string' ? b.title.trim() : target.title;
-      const summary = typeof b.summary === 'string' ? b.summary.trim() : target.summary;
+      const periodLabel =
+        typeof b.periodLabel === 'string' ? b.periodLabel.trim().slice(0, 60) : target.periodLabel;
+      const title = typeof b.title === 'string' ? b.title.trim().slice(0, 200) : target.title;
+      const summary =
+        typeof b.summary === 'string' ? b.summary.trim().slice(0, 2000) : target.summary;
       if (!periodLabel || !title || !summary) {
         res.status(400).json({ error: 'Label periode, judul PKB, dan ringkasan wajib diisi.' });
         return;
@@ -5613,7 +6021,7 @@ export function createApiApp(): Express {
         target.highlightChanges = Array.isArray(b.highlightChanges)
           ? b.highlightChanges
               .filter((h): h is string => typeof h === 'string')
-              .map((h) => h.trim())
+              .map((h) => h.trim().slice(0, 300))
               .filter(Boolean)
               .slice(0, 12)
           : [];
@@ -5631,14 +6039,14 @@ export function createApiApp(): Express {
       if (b.registrationNumber !== undefined) {
         target.registrationNumber =
           typeof b.registrationNumber === 'string' && b.registrationNumber.trim()
-            ? b.registrationNumber.trim()
+            ? b.registrationNumber.trim().slice(0, 140)
             : undefined;
       }
 
       if (b.attachmentName !== undefined) {
         target.attachmentName =
           typeof b.attachmentName === 'string' && b.attachmentName.trim()
-            ? b.attachmentName.trim()
+            ? b.attachmentName.trim().slice(0, 180)
             : undefined;
       }
 
@@ -5702,6 +6110,7 @@ export function createApiApp(): Express {
     '/api/admin/media',
     requireStaff,
     asyncHandler(async (req: AuthedRequest, res) => {
+      await syncFromTursoIfNeeded(true);
       const db = getDb();
       if (!Array.isArray(db.mediaAssets)) {
         db.mediaAssets = [];
@@ -5791,6 +6200,7 @@ export function createApiApp(): Express {
     '/api/admin/media/:id',
     requireStaff,
     asyncHandler(async (req: AuthedRequest, res) => {
+      await syncFromTursoIfNeeded(true);
       const db = getDb();
       if (!Array.isArray(db.mediaAssets)) {
         db.mediaAssets = [];
@@ -5820,6 +6230,7 @@ export function createApiApp(): Express {
     '/api/admin/media/bulk-delete',
     requireStaff,
     asyncHandler(async (req: AuthedRequest, res) => {
+      await syncFromTursoIfNeeded(true);
       const db = getDb();
       if (!Array.isArray(db.mediaAssets)) {
         db.mediaAssets = [];
@@ -6330,25 +6741,26 @@ export function createApiApp(): Express {
     '/api/admin/settings',
     requireAdmin,
     asyncHandler(async (req: AuthedRequest, res) => {
+      await syncFromTursoIfNeeded(true);
       const db = getDb();
       const body = (req.body || {}) as Record<string, unknown>;
       const nextSettings = { ...db.settings };
 
       if (typeof body.organizationName === 'string' && body.organizationName.trim()) {
-        nextSettings.organizationName = body.organizationName.trim();
+        nextSettings.organizationName = body.organizationName.trim().slice(0, 180);
       }
       if (typeof body.shortName === 'string' && body.shortName.trim()) {
-        nextSettings.shortName = body.shortName.trim();
+        nextSettings.shortName = body.shortName.trim().slice(0, 60);
       }
       if (typeof body.companySector === 'string' && body.companySector.trim()) {
-        nextSettings.companySector = body.companySector.trim();
+        nextSettings.companySector = body.companySector.trim().slice(0, 120);
       }
       if (typeof body.activePeriod === 'string' && body.activePeriod.trim()) {
-        nextSettings.activePeriod = body.activePeriod.trim();
+        nextSettings.activePeriod = body.activePeriod.trim().slice(0, 60);
       }
       if (body.monthlyDuesAmount !== undefined) {
         const duesAmt = Number(body.monthlyDuesAmount);
-        if (!Number.isFinite(duesAmt) || duesAmt <= 0) {
+        if (!Number.isFinite(duesAmt) || duesAmt <= 0 || duesAmt > 10_000_000) {
           res.status(400).json({ error: 'Nominal iuran bulanan harus berupa angka lebih dari 0.' });
           return;
         }
@@ -6365,10 +6777,10 @@ export function createApiApp(): Express {
         nextSettings.monthlyMemberGrowthTarget = targetNum;
       }
       if (typeof body.secretariatAddress === 'string' && body.secretariatAddress.trim()) {
-        nextSettings.secretariatAddress = body.secretariatAddress.trim();
+        nextSettings.secretariatAddress = body.secretariatAddress.trim().slice(0, 300);
       }
       if (typeof body.officialEmail === 'string') {
-        const cleanEmail = body.officialEmail.trim();
+        const cleanEmail = body.officialEmail.trim().slice(0, 120);
         if (!isValidEmail(cleanEmail)) {
           res.status(400).json({ error: 'Format email resmi organisasi tidak valid.' });
           return;
@@ -6376,16 +6788,16 @@ export function createApiApp(): Express {
         nextSettings.officialEmail = cleanEmail;
       }
       if (typeof body.officialPhone === 'string' && body.officialPhone.trim()) {
-        nextSettings.officialPhone = body.officialPhone.trim();
+        nextSettings.officialPhone = body.officialPhone.trim().slice(0, 60);
       }
       if (typeof body.registrationOpen === 'boolean') {
         nextSettings.registrationOpen = body.registrationOpen;
       }
       if (typeof body.chairmanWelcomeQuote === 'string') {
-        nextSettings.chairmanWelcomeQuote = body.chairmanWelcomeQuote.trim();
+        nextSettings.chairmanWelcomeQuote = body.chairmanWelcomeQuote.trim().slice(0, 1000);
       }
       if (typeof body.chairmanName === 'string' && body.chairmanName.trim()) {
-        nextSettings.chairmanName = body.chairmanName.trim();
+        nextSettings.chairmanName = body.chairmanName.trim().slice(0, 120);
       }
       if (body.logoUrl !== undefined) {
         if (!isSafeBrandLogoUrl(body.logoUrl)) {
@@ -6528,6 +6940,7 @@ export function createApiApp(): Express {
     '/api/admin/member-growth-target',
     requireStaff,
     asyncHandler(async (req: AuthedRequest, res) => {
+      await syncFromTursoIfNeeded(true);
       const db = getDb();
       const { target } = (req.body || {}) as { target?: unknown };
       const parsed = Math.round(Number(target));
@@ -6558,6 +6971,7 @@ export function createApiApp(): Express {
     '/api/admin/reports/export',
     requireStaff,
     asyncHandler(async (req: AuthedRequest, res) => {
+      await syncFromTursoIfNeeded(true);
       const db = getDb();
       const liveCountByDeptId = new Map<string, number>();
       for (const u of db.users) {

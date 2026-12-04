@@ -143,7 +143,7 @@ export function hashPassword(password: string): string {
 }
 
 export function verifyPassword(password: string, stored: string): boolean {
-  if (!stored) return false;
+  if (!password || !stored) return false;
   if (stored.startsWith('scrypt$')) {
     const parts = stored.split('$');
     if (parts.length !== 3) return false;
@@ -170,6 +170,10 @@ function migrateUserPasswords(db: SpmDatabase): boolean {
       u.password = hashPassword(u.password);
       changed = true;
     }
+    if (typeof u.tokenVersion !== 'number' || !Number.isFinite(u.tokenVersion) || u.tokenVersion < 1) {
+      u.tokenVersion = 1;
+      changed = true;
+    }
   }
   return changed;
 }
@@ -186,6 +190,7 @@ function normalizeDatabase(db: SpmDatabase): boolean {
     (u) => u.username?.toLowerCase() === 'administrator'
   );
   if (!hasSuperAdmin) {
+    const envAdminPasscode = process.env.ADMIN_PASSCODE?.trim();
     db.users.unshift({
       id: 'usr-superadmin',
       memberId: 'SPM-ADM-0000',
@@ -193,7 +198,8 @@ function normalizeDatabase(db: SpmDatabase): boolean {
       username: 'Administrator',
       name: 'Administrator',
       email: 'administrator@spmfarmasi.or.id',
-      password: hashPassword('Bautai123'),
+      password: envAdminPasscode ? hashPassword(envAdminPasscode) : '',
+      tokenVersion: 1,
       role: 'admin',
       departmentId: 'dept-24',
       positionTitle: 'Administrator Utama Sistem (Full Access)',
@@ -418,6 +424,7 @@ function normalizeDatabase(db: SpmDatabase): boolean {
           name: (off.name || username).trim(),
           email,
           password: hashPassword(crypto.randomBytes(16).toString('hex')),
+          tokenVersion: 1,
           role: off.isCurrent ? 'pengurus' : 'anggota',
           departmentId: fallbackDeptId,
           positionTitle: off.position || 'Pengurus',
@@ -552,7 +559,7 @@ function normalizeDatabase(db: SpmDatabase): boolean {
         summary: PKB_2026_SUMMARY,
         contentPreview:
           'PASAL 62 MASA BERLAKU — Perjanjian Kerja Bersama ini berlaku untuk jangka waktu 2 (dua) tahun (18 Juli 2026 s.d. 17 Juli 2028), ditandatangani bersama di Jakarta pada 27 Mei 2026 dan terdaftar pada Kementerian Ketenagakerjaan RI Nomor KEP. 4/HI.00.01/00.0000.260701024/P-1/VII/2026.',
-        memberOnly: false,
+        memberOnly: true,
       });
       dirty = true;
     } else if (
@@ -1140,8 +1147,19 @@ export async function pingDb(): Promise<{ ok: boolean; mode: 'turso' | 'local-li
   };
 }
 
+export function hasActiveAdminCredential(db: SpmDatabase): boolean {
+  if (process.env.ADMIN_PASSCODE?.trim()) return true;
+  return db.users.some(
+    (u) =>
+      u.role === 'admin' &&
+      u.status === 'aktif' &&
+      typeof u.password === 'string' &&
+      u.password.startsWith('scrypt$')
+  );
+}
+
 export function stripPassword(user: UserAccount): PublicUser {
-  const { password: _pw, ...rest } = user;
+  const { password: _pw, tokenVersion: _tv, ...rest } = user;
   return rest;
 }
 

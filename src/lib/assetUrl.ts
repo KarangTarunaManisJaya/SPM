@@ -19,7 +19,7 @@ export function safeHrefUrl(raw?: string): string {
   }
   if (
     trimmed.length <= 5_000_000 &&
-    (/^data:(image\/(png|jpeg|jpg|webp|gif)|application\/(pdf|msword|vnd\.openxmlformats-officedocument\.[^;]+|vnd\.ms-excel|vnd\.ms-powerpoint|octet-stream)|text\/(plain|csv));base64,[A-Za-z0-9+/=]+$/i.test(
+    (/^data:(image\/(png|jpeg|jpg|webp|gif)|application\/(pdf|msword|vnd\.openxmlformats-officedocument\.[^;]+|vnd\.ms-excel|vnd\.ms-powerpoint)|text\/(plain|csv));base64,[A-Za-z0-9+/=]+$/i.test(
       trimmed
     ) ||
       /^data:text\/(plain|csv);charset=utf-8,/i.test(trimmed))

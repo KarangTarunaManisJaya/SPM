@@ -1,6 +1,6 @@
 import type { PkbClause, PkbDocumentPage } from '../types/spm.js';
 
-export const PKB_2024_PDF_URL = '/assets/aistudio/PKB_2024_42edd604.pdf';
+export const PKB_2024_PDF_URL = '/api/portal/pkb-periods/pkb-2024-2026/download';
 export const PKB_2024_PDF_NAME = 'PKB-2024-2026-PT-Nulab-Pharmaceutical-Indonesia.pdf';
 export const PKB_2024_REGISTRATION_NUMBER = 'KEP. 4/HI.00.01/00.0000.240703006/B/VIII/2024';
 export const PKB_2024_EFFECTIVE_DATE = '2024-07-18';
