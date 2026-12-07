@@ -18,7 +18,7 @@ import {
   Trash2,
   CheckCheck,
 } from 'lucide-react';
-import { api, PortalWorkspaceResponse } from '../../lib/api';
+import { api, isProtectedDownloadUrl, PortalWorkspaceResponse } from '../../lib/api';
 import { safeHrefUrl } from '../../lib/assetUrl';
 import { UnionDocument } from '../../types/spm';
 import { buildGoogleCalendarUrl, downloadIcsFile } from '../../lib/calendarExport';
@@ -48,6 +48,7 @@ export const PortalCommunityModules: React.FC<PortalCommunityModulesProps> = ({
   const [docCatFilter, setDocCatFilter] = useState<'Semua' | UnionDocument['category']>('Semua');
   const [notifFilter, setNotifFilter] = useState<'all' | 'unread'>('all');
   const [busy, setBusy] = useState(false);
+  const [docDownloadBusyId, setDocDownloadBusyId] = useState<string | null>(null);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
 
@@ -818,12 +819,31 @@ export const PortalCommunityModules: React.FC<PortalCommunityModulesProps> = ({
 
     const previewSafeUrl = docPreview?.attachmentUrl ? safeHrefUrl(docPreview.attachmentUrl) : '#';
 
+    const handleDownloadDoc = async (doc: UnionDocument) => {
+      if (!doc.attachmentUrl) return;
+      setError('');
+      setDocDownloadBusyId(doc.id);
+      try {
+        await api.downloadProtectedFile(doc.attachmentUrl, doc.attachmentName || `${doc.title}.pdf`);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Gagal mengunduh dokumen anggota.');
+      } finally {
+        setDocDownloadBusyId(null);
+      }
+    };
+
     return (
       <div className="space-y-6">
         <div>
           <h1 className="text-xl font-bold text-slate-900">Repositori Dokumen Anggota</h1>
           <p className="text-sm text-slate-500">Naskah resmi AD/ART, PKB, formulir surat kuasa advokasi, dan notulen rapat.</p>
         </div>
+
+        {error && (
+          <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-xs font-medium text-red-700">
+            {error}
+          </div>
+        )}
 
         <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="relative flex-1">
@@ -883,18 +903,29 @@ export const PortalCommunityModules: React.FC<PortalCommunityModulesProps> = ({
                       {doc.effectiveDate ? `Berlaku ${doc.effectiveDate}` : `Diperbarui ${doc.updatedAt}`}
                     </span>
                     <div className="flex items-center gap-3">
-                      {hasAttachment && (
-                        <a
-                          href={safeAttUrl}
-                          download={/^https?:\/\//i.test(safeAttUrl) ? undefined : doc.attachmentName || `${doc.title}.pdf`}
-                          target={/^https?:\/\//i.test(safeAttUrl) ? '_blank' : undefined}
-                          rel={/^https?:\/\//i.test(safeAttUrl) ? 'noopener noreferrer' : undefined}
-                          className="inline-flex items-center gap-1 font-semibold text-emerald-700 hover:underline"
-                        >
-                          <Download className="h-3.5 w-3.5" />
-                          Unduh
-                        </a>
-                      )}
+                      {hasAttachment &&
+                        (isProtectedDownloadUrl(doc.attachmentUrl) ? (
+                          <button
+                            type="button"
+                            disabled={docDownloadBusyId === doc.id}
+                            onClick={() => handleDownloadDoc(doc)}
+                            className="inline-flex items-center gap-1 font-semibold text-emerald-700 hover:underline disabled:opacity-60"
+                          >
+                            <Download className="h-3.5 w-3.5" />
+                            {docDownloadBusyId === doc.id ? 'Mengunduh...' : 'Unduh'}
+                          </button>
+                        ) : (
+                          <a
+                            href={safeAttUrl}
+                            download={/^https?:\/\//i.test(safeAttUrl) ? undefined : doc.attachmentName || `${doc.title}.pdf`}
+                            target={/^https?:\/\//i.test(safeAttUrl) ? '_blank' : undefined}
+                            rel={/^https?:\/\//i.test(safeAttUrl) ? 'noopener noreferrer' : undefined}
+                            className="inline-flex items-center gap-1 font-semibold text-emerald-700 hover:underline"
+                          >
+                            <Download className="h-3.5 w-3.5" />
+                            Unduh
+                          </a>
+                        ))}
                       <button
                         type="button"
                         onClick={() => setDocPreview(doc)}
@@ -949,16 +980,32 @@ export const PortalCommunityModules: React.FC<PortalCommunityModulesProps> = ({
                 </div>
                 {previewSafeUrl !== '#' && (
                   <div className="flex justify-end pt-2">
-                    <a
-                      href={previewSafeUrl}
-                      download={/^https?:\/\//i.test(previewSafeUrl) ? undefined : docPreview.attachmentName || `${docPreview.title}.pdf`}
-                      target={/^https?:\/\//i.test(previewSafeUrl) ? '_blank' : undefined}
-                      rel={/^https?:\/\//i.test(previewSafeUrl) ? 'noopener noreferrer' : undefined}
-                      className="inline-flex items-center gap-2 rounded-lg bg-blue-900 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-950"
-                    >
-                      <Download className="h-3.5 w-3.5" />
-                      {docPreview.attachmentName ? `Unduh ${docPreview.attachmentName}` : 'Unduh Lampiran Dokumen'}
-                    </a>
+                    {isProtectedDownloadUrl(docPreview.attachmentUrl) ? (
+                      <button
+                        type="button"
+                        disabled={docDownloadBusyId === docPreview.id}
+                        onClick={() => handleDownloadDoc(docPreview)}
+                        className="inline-flex items-center gap-2 rounded-lg bg-blue-900 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-950 disabled:opacity-60"
+                      >
+                        <Download className="h-3.5 w-3.5" />
+                        {docDownloadBusyId === docPreview.id
+                          ? 'Mengunduh...'
+                          : docPreview.attachmentName
+                            ? `Unduh ${docPreview.attachmentName}`
+                            : 'Unduh Lampiran Dokumen'}
+                      </button>
+                    ) : (
+                      <a
+                        href={previewSafeUrl}
+                        download={/^https?:\/\//i.test(previewSafeUrl) ? undefined : docPreview.attachmentName || `${docPreview.title}.pdf`}
+                        target={/^https?:\/\//i.test(previewSafeUrl) ? '_blank' : undefined}
+                        rel={/^https?:\/\//i.test(previewSafeUrl) ? 'noopener noreferrer' : undefined}
+                        className="inline-flex items-center gap-2 rounded-lg bg-blue-900 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-950"
+                      >
+                        <Download className="h-3.5 w-3.5" />
+                        {docPreview.attachmentName ? `Unduh ${docPreview.attachmentName}` : 'Unduh Lampiran Dokumen'}
+                      </a>
+                    )}
                   </div>
                 )}
               </div>

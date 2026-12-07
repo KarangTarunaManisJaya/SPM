@@ -1,4 +1,5 @@
 import { Department, PkbPeriod, SpmDatabase } from '../src/types/spm.js';
+import { getCurrentJakartaYear, todayJakartaIso } from './bipartitHistory.js';
 import {
   PKB_2026_CLAUSES,
   PKB_2026_EFFECTIVE_DATE,
@@ -1048,40 +1049,7 @@ export function createSeedDatabase(): SpmDatabase {
         status: 'Baru',
       },
     ],
-    complaints: [
-      {
-        id: 'cmp-1',
-        ticketNumber: 'ADV-2026-089',
-        userId: 'usr-anggota',
-        authorName: 'Bagas Prasetyo',
-        departmentId: 'dept-3',
-        departmentName: 'Production',
-        category: 'Upah & Lembur',
-        urgency: 'Tinggi',
-        subject: 'Selisih Perhitungan Jam Lembur Shift Malam Tanggal 2 November',
-        chronology: 'Saya melaksanakan lembur lanjutan 3 jam setelah Shift 3 selesai untuk penyelesaian batch antibiotik, namun pada rekap absensi hanya tercatat 1,5 jam karena kendala sinkronisasi mesin finger print ruang ganti.',
-        createdAt: '2026-11-12',
-        status: 'Mediasi Bipartit',
-        assignedOfficer: 'Ratna Puspita, S.H.',
-        resolutionNotes: 'Bukti logbook produksi telah dilampirkan dan diajukan ke HRD Payroll untuk koreksi pada periode gaji bulan berjalan.',
-      },
-      {
-        id: 'cmp-2',
-        ticketNumber: 'ADV-2026-092',
-        userId: 'usr-4',
-        authorName: 'Dewi Anggraini',
-        departmentId: 'dept-4',
-        departmentName: 'Quality Control (QC)',
-        category: 'Keselamatan Kerja (K3)',
-        urgency: 'Mendesak',
-        subject: 'Blower Fume Hood No. 2 di Lab Kimia Melemah',
-        chronology: 'Sejak tiga hari terakhir tarikan udara lemari asam nomor 2 menurun drastis sehingga uap asam asetat terasa keluar ke area meja preparasi.',
-        createdAt: '2026-11-17',
-        status: 'Verifikasi',
-        assignedOfficer: 'Ir. Bagus Santoso',
-        resolutionNotes: 'Sedang dilakukan pengukuran airflow bersama tim EHS dan Engineering hari ini.',
-      },
-    ],
+    complaints: [],
     consultations: [
       {
         id: 'con-1',
@@ -1493,6 +1461,10 @@ export function createSeedDatabase(): SpmDatabase {
       heroAutoPlay: true,
       heroIntervalSec: 5,
       heroMotionStyle: 'kenburns',
+      bipartitResetInitialized: true,
+      bipartitActiveYear: getCurrentJakartaYear(),
+      bipartitLastResetAt: todayJakartaIso(),
+      bipartitYearlyHistory: [],
       heroSlides: [
         {
           id: 'hero-1',

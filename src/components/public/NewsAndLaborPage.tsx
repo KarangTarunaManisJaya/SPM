@@ -35,29 +35,14 @@ import {
   PkbPeriod,
   PublicUser,
 } from '../../types/spm';
-import { assetUrl, safeHrefUrl } from '../../lib/assetUrl';
-import {
-  PKB_2026_CLAUSES,
-  PKB_2026_EFFECTIVE_DATE,
-  PKB_2026_HIGHLIGHTS,
-  PKB_2026_PAGES,
-  PKB_2026_PDF_NAME,
-  PKB_2026_PDF_URL,
-  PKB_2026_REGISTRATION_NUMBER,
-  PKB_2026_SUMMARY,
-  PKB_2026_TITLE,
-} from '../../data/pkb2026Pages';
-import {
-  PKB_2024_CLAUSES,
-  PKB_2024_EFFECTIVE_DATE,
-  PKB_2024_HIGHLIGHTS,
-  PKB_2024_PAGES,
-  PKB_2024_PDF_NAME,
-  PKB_2024_PDF_URL,
-  PKB_2024_REGISTRATION_NUMBER,
-  PKB_2024_SUMMARY,
-  PKB_2024_TITLE,
-} from '../../data/pkb2024Pages';
+import { assetUrl, safeHrefUrl, safeImageUrl } from '../../lib/assetUrl';
+import { api, isProtectedDownloadUrl } from '../../lib/api';
+
+const GUEST_PKB_MAX_PAGES = 4;
+const PKB_2026_PDF_URL = '/api/portal/pkb-periods/pkb-2026-2028/download';
+const PKB_2026_PDF_NAME = 'PKB-2026-2028-PT-Nulab-Pharmaceutical-Indonesia.pdf';
+const PKB_2024_PDF_URL = '/api/portal/pkb-periods/pkb-2024-2026/download';
+const PKB_2024_PDF_NAME = 'PKB-2024-2026-PT-Nulab-Pharmaceutical-Indonesia.pdf';
 
 interface NewsAndLaborPageProps {
   mode: 'berita' | 'ketenagakerjaan';
@@ -90,49 +75,6 @@ const PKB_TOPICS: ('Semua Topik' | PkbClauseTopic)[] = [
   'K3 & CPOB',
   'Cuti & Hak Normatif',
   'Bipartit & Advokasi',
-];
-
-const FALLBACK_PKB_PERIODS: PkbPeriod[] = [
-  {
-    id: 'pkb-2026-2028',
-    periodLabel: '2026–2028',
-    title: PKB_2026_TITLE,
-    startYear: 2026,
-    endYear: 2028,
-    status: 'Berlaku',
-    registrationNumber: PKB_2026_REGISTRATION_NUMBER,
-    effectiveDate: PKB_2026_EFFECTIVE_DATE,
-    summary: PKB_2026_SUMMARY,
-    highlightChanges: PKB_2026_HIGHLIGHTS,
-    linkedDocumentId: 'doc-5',
-    attachmentName: PKB_2026_PDF_NAME,
-    attachmentUrl: PKB_2026_PDF_URL,
-    memberOnlyDocument: true,
-    orderIndex: 1,
-    updatedAt: PKB_2026_EFFECTIVE_DATE,
-    clauses: PKB_2026_CLAUSES,
-    pages: PKB_2026_PAGES,
-  },
-  {
-    id: 'pkb-2024-2026',
-    periodLabel: '2024–2026',
-    title: PKB_2024_TITLE,
-    startYear: 2024,
-    endYear: 2026,
-    status: 'Arsip',
-    registrationNumber: PKB_2024_REGISTRATION_NUMBER,
-    effectiveDate: PKB_2024_EFFECTIVE_DATE,
-    summary: PKB_2024_SUMMARY,
-    highlightChanges: PKB_2024_HIGHLIGHTS,
-    linkedDocumentId: 'doc-2',
-    attachmentName: PKB_2024_PDF_NAME,
-    attachmentUrl: PKB_2024_PDF_URL,
-    memberOnlyDocument: true,
-    orderIndex: 2,
-    updatedAt: PKB_2024_EFFECTIVE_DATE,
-    clauses: PKB_2024_CLAUSES,
-    pages: PKB_2024_PAGES,
-  },
 ];
 
 function renderTopicIcon(topic: PkbClauseTopic) {
@@ -185,10 +127,15 @@ export const NewsAndLaborPage: React.FC<NewsAndLaborPageProps> = ({
   const [selectedCategory, setSelectedCategory] = useState<'Semua' | NewsCategory>('Semua');
   const [search, setSearch] = useState('');
   const [lightboxImage, setLightboxImage] = useState<string | null>(null);
+  const [downloadBusy, setDownloadBusy] = useState(false);
+  const [downloadError, setDownloadError] = useState('');
+  const [attachmentBusyId, setAttachmentBusyId] = useState<string | null>(null);
 
   // PKB & Labor Info state
+  const isGuestViewer = !currentUser;
+
   const sortedPeriods = useMemo(() => {
-    const source = pkbPeriods && pkbPeriods.length > 0 ? pkbPeriods : FALLBACK_PKB_PERIODS;
+    const source = pkbPeriods && pkbPeriods.length > 0 ? pkbPeriods : [];
     return [...source].sort((a, b) => b.startYear - a.startYear || a.orderIndex - b.orderIndex);
   }, [pkbPeriods]);
 
@@ -229,18 +176,33 @@ export const NewsAndLaborPage: React.FC<NewsAndLaborPageProps> = ({
   );
 
   const activePeriodPages: PkbDocumentPage[] = useMemo(() => {
-    if (!activePeriod) return [];
-    if (Array.isArray(activePeriod.pages) && activePeriod.pages.length > 0) {
-      return activePeriod.pages;
+    if (!activePeriod || !Array.isArray(activePeriod.pages) || activePeriod.pages.length === 0) {
+      return [];
     }
-    if (activePeriod.id === 'pkb-2026-2028' || activePeriod.startYear === 2026) {
-      return PKB_2026_PAGES;
+    const sorted = [...activePeriod.pages].sort((a, b) => a.pageNumber - b.pageNumber);
+    if (isGuestViewer) {
+      return sorted
+        .filter((pg, idx) => (pg.pageNumber ?? idx + 1) <= GUEST_PKB_MAX_PAGES)
+        .slice(0, GUEST_PKB_MAX_PAGES);
     }
-    if (activePeriod.id === 'pkb-2024-2026' || activePeriod.startYear === 2024) {
-      return PKB_2024_PAGES;
-    }
-    return [];
-  }, [activePeriod]);
+    return sorted;
+  }, [activePeriod, isGuestViewer]);
+
+  const trueTotalPages = useMemo(() => {
+    if (!activePeriod) return 0;
+    return Math.max(activePeriod.totalPages || 0, activePeriodPages.length);
+  }, [activePeriod, activePeriodPages.length]);
+
+  const hasLockedPagesForGuest = Boolean(
+    isGuestViewer && trueTotalPages > activePeriodPages.length
+  );
+
+  const lockedPageNumbers = useMemo(() => {
+    if (!hasLockedPagesForGuest) return [];
+    const start = activePeriodPages.length + 1;
+    const count = Math.max(0, trueTotalPages - activePeriodPages.length);
+    return Array.from({ length: count }, (_, idx) => start + idx);
+  }, [hasLockedPagesForGuest, activePeriodPages.length, trueTotalPages]);
 
   useEffect(() => {
     if (activePeriodPages.length > 0) {
@@ -249,7 +211,16 @@ export const NewsAndLaborPage: React.FC<NewsAndLaborPageProps> = ({
     } else {
       setPeriodContentView('clauses');
     }
-  }, [activePeriod?.id, activePeriodPages.length]);
+  }, [activePeriod?.id]);
+
+  useEffect(() => {
+    if (activePeriodPages.length === 0) return;
+    setFocusedPageNumber((prev) =>
+      activePeriodPages.some((p) => p.pageNumber === prev)
+        ? prev
+        : activePeriodPages[0].pageNumber
+    );
+  }, [activePeriodPages]);
 
   const laborQuery = laborSearch.trim().toLowerCase();
 
@@ -882,12 +853,29 @@ export const NewsAndLaborPage: React.FC<NewsAndLaborPageProps> = ({
                         ? PKB_2024_PDF_NAME
                         : `PKB-${activePeriod.periodLabel.replace(/[^a-zA-Z0-9-]/g, '-')}.${isPdfDoc ? 'pdf' : 'txt'}`);
 
-                  const handleDownloadPeriodDoc = () => {
+                  const isProtectedDoc = Boolean(
+                    resolvedDocUrl && isProtectedDownloadUrl(resolvedDocUrl)
+                  );
+                  const handleDownloadPeriodDoc = async () => {
                     if (isLockedForGuest) {
                       onOpenAuth?.();
                       return;
                     }
-                    if (!hasDownloadableDoc) return;
+                    if (!hasDownloadableDoc || !resolvedDocUrl) return;
+                    setDownloadError('');
+                    if (isProtectedDoc) {
+                      setDownloadBusy(true);
+                      try {
+                        await api.downloadProtectedFile(resolvedDocUrl, downloadFilename);
+                      } catch (err) {
+                        setDownloadError(
+                          err instanceof Error ? err.message : 'Gagal mengunduh dokumen PKB.'
+                        );
+                      } finally {
+                        setDownloadBusy(false);
+                      }
+                      return;
+                    }
                     const link = document.createElement('a');
                     link.href = safeDocUrl;
                     link.download = downloadFilename;
@@ -946,17 +934,20 @@ export const NewsAndLaborPage: React.FC<NewsAndLaborPageProps> = ({
                             <>
                               <button
                                 type="button"
+                                disabled={downloadBusy}
                                 onClick={handleDownloadPeriodDoc}
-                                className="inline-flex items-center gap-2 rounded-lg bg-blue-900 px-4 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-blue-950 whitespace-nowrap"
+                                className="inline-flex items-center gap-2 rounded-lg bg-blue-900 px-4 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-blue-950 disabled:opacity-60 whitespace-nowrap"
                               >
                                 <Download className="h-3.5 w-3.5" />
                                 <span>
-                                  {isPdfDoc
-                                    ? `Unduh PDF PKB ${activePeriod.periodLabel}`
-                                    : `Unduh Naskah PKB ${activePeriod.periodLabel}`}
+                                  {downloadBusy
+                                    ? 'Mengunduh PDF...'
+                                    : isPdfDoc
+                                      ? `Unduh PDF PKB ${activePeriod.periodLabel}`
+                                      : `Unduh Naskah PKB ${activePeriod.periodLabel}`}
                                 </span>
                               </button>
-                              {isPdfDoc && (
+                              {isPdfDoc && isExternalDoc && (
                                 <a
                                   href={safeDocUrl}
                                   target="_blank"
@@ -980,6 +971,12 @@ export const NewsAndLaborPage: React.FC<NewsAndLaborPageProps> = ({
                           ) : null}
                         </div>
                       </div>
+
+                      {downloadError && (
+                        <div className="mt-4 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-700">
+                          {downloadError}
+                        </div>
+                      )}
 
                       {activePeriod.highlightChanges && activePeriod.highlightChanges.length > 0 && (
                         <div className="mt-6 border-t border-slate-100 pt-5">
@@ -1016,7 +1013,11 @@ export const NewsAndLaborPage: React.FC<NewsAndLaborPageProps> = ({
                         }`}
                       >
                         <BookOpen className="h-3.5 w-3.5" />
-                        <span>Naskah Lengkap Per Halaman ({activePeriodPages.length} Hal.)</span>
+                        <span>
+                          {hasLockedPagesForGuest
+                            ? `Pratinjau Naskah (Hal. 1–${activePeriodPages.length} / ${trueTotalPages})`
+                            : `Naskah Lengkap Per Halaman (${trueTotalPages} Hal.)`}
+                        </span>
                       </button>
                       <button
                         type="button"
@@ -1044,7 +1045,9 @@ export const NewsAndLaborPage: React.FC<NewsAndLaborPageProps> = ({
                                 : 'text-slate-600 hover:text-slate-900'
                             }`}
                           >
-                            Semua Halaman ({filteredPages.length})
+                            {hasLockedPagesForGuest
+                              ? `Halaman Terbuka (${filteredPages.length})`
+                              : `Semua Halaman (${filteredPages.length})`}
                           </button>
                           <button
                             type="button"
@@ -1081,11 +1084,15 @@ export const NewsAndLaborPage: React.FC<NewsAndLaborPageProps> = ({
                             Daftar Halaman Naskah Resmi PKB {activePeriod.periodLabel}
                           </h3>
                           <p className="mt-0.5 text-xs text-slate-500">
-                            Seluruh isi buku PKB PT. Nulab Pharmaceutical Indonesia &amp; SPM disusun per halaman sesuai dokumen PDF resmi ({activePeriodPages.length} halaman).
+                            {hasLockedPagesForGuest
+                              ? `Mode Tamu hanya membuka halaman 1 sampai ${activePeriodPages.length} dari total ${trueTotalPages} halaman. Halaman ${activePeriodPages.length + 1}–${trueTotalPages} tertutup dan dapat dibuka lengkap (halaman 1–selesai) setelah login anggota.`
+                              : `Seluruh isi buku PKB PT. Nulab Pharmaceutical Indonesia & SPM disusun per halaman sesuai dokumen PDF resmi (${trueTotalPages} halaman).`}
                           </p>
                         </div>
                         <span className="font-mono text-xs font-semibold text-blue-900 tabular-nums">
-                          {filteredPages.length} / {activePeriodPages.length} Halaman Ditampilkan
+                          {hasLockedPagesForGuest
+                            ? `${filteredPages.length} Terbuka · ${lockedPageNumbers.length} Tertutup (${trueTotalPages} Hal.)`
+                            : `${filteredPages.length} / ${trueTotalPages} Halaman Ditampilkan`}
                         </span>
                       </div>
 
@@ -1119,22 +1126,54 @@ export const NewsAndLaborPage: React.FC<NewsAndLaborPageProps> = ({
                             </button>
                           );
                         })}
+
+                        {lockedPageNumbers.map((lockedNum) => (
+                          <button
+                            key={`locked-${lockedNum}`}
+                            type="button"
+                            onClick={() => onOpenAuth?.()}
+                            title={`Halaman ${lockedNum} tertutup untuk Tamu. Login Anggota untuk membaca halaman 1–${trueTotalPages}.`}
+                            className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-100/80 px-2.5 py-1 font-mono text-xs font-medium text-slate-500 tabular-nums transition-colors hover:border-blue-300 hover:bg-blue-50 hover:text-blue-900"
+                          >
+                            <Lock className="h-3 w-3 shrink-0" />
+                            <span>Hal. {lockedNum}</span>
+                          </button>
+                        ))}
                       </div>
                     </div>
 
                     {filteredPages.length === 0 ? (
                       <div className="rounded-xl border border-dashed border-slate-300 bg-white p-12 text-center">
                         <p className="text-sm font-semibold text-slate-700">
-                          Tidak ada halaman naskah PKB yang memuat kata kunci &ldquo;{laborSearch}&rdquo;.
+                          {hasLockedPagesForGuest
+                            ? `Tidak ada halaman pratinjau (Hal. 1–${activePeriodPages.length}) yang memuat kata kunci "${laborSearch}".`
+                            : `Tidak ada halaman naskah PKB yang memuat kata kunci "${laborSearch}".`}
                         </p>
-                        <button
-                          type="button"
-                          onClick={resetLaborFilters}
-                          className="mt-4 inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-                        >
-                          <RotateCcw className="h-3.5 w-3.5" />
-                          Tampilkan Semua Halaman
-                        </button>
+                        {hasLockedPagesForGuest && (
+                          <p className="mt-2 text-xs text-slate-500">
+                            Kata kunci tersebut mungkin berada di halaman {activePeriodPages.length + 1}–{trueTotalPages} yang hanya terbuka untuk anggota yang sudah login.
+                          </p>
+                        )}
+                        <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5">
+                          <button
+                            type="button"
+                            onClick={resetLaborFilters}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                          >
+                            <RotateCcw className="h-3.5 w-3.5" />
+                            {hasLockedPagesForGuest ? `Tampilkan Hal. 1–${activePeriodPages.length}` : 'Tampilkan Semua Halaman'}
+                          </button>
+                          {hasLockedPagesForGuest && (
+                            <button
+                              type="button"
+                              onClick={() => onOpenAuth?.()}
+                              className="inline-flex items-center gap-1.5 rounded-lg bg-blue-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-950"
+                            >
+                              <Lock className="h-3.5 w-3.5" />
+                              Login untuk Buka Halaman 1–{trueTotalPages}
+                            </button>
+                          )}
+                        </div>
                       </div>
                     ) : pageDisplayMode === 'single' ? (
                       (() => {
@@ -1150,63 +1189,115 @@ export const NewsAndLaborPage: React.FC<NewsAndLaborPageProps> = ({
                             : null;
 
                         return (
-                          <article
-                            id={`pkb-page-${page.pageNumber}`}
-                            className="overflow-hidden rounded-xl border border-slate-200 bg-white"
-                          >
-                            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-50/80 px-6 py-4">
-                              <div className="flex flex-wrap items-center gap-2 text-xs">
-                                <span className="font-mono font-bold text-blue-900 tabular-nums">
-                                  Halaman {page.pageNumber}
-                                </span>
-                                {page.bookPageRange && (
-                                  <>
-                                    <span aria-hidden="true" className="text-slate-300">·</span>
-                                    <span className="font-medium text-slate-700">{page.bookPageRange}</span>
-                                  </>
-                                )}
-                                {page.sectionLabel && (
-                                  <>
-                                    <span aria-hidden="true" className="text-slate-300">·</span>
-                                    <span className="text-slate-500">{page.sectionLabel}</span>
-                                  </>
-                                )}
+                          <div className="space-y-6">
+                            <article
+                              id={`pkb-page-${page.pageNumber}`}
+                              className="overflow-hidden rounded-xl border border-slate-200 bg-white"
+                            >
+                              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-50/80 px-6 py-4">
+                                <div className="flex flex-wrap items-center gap-2 text-xs">
+                                  <span className="font-mono font-bold text-blue-900 tabular-nums">
+                                    Halaman {page.pageNumber}
+                                  </span>
+                                  {page.bookPageRange && (
+                                    <>
+                                      <span aria-hidden="true" className="text-slate-300">·</span>
+                                      <span className="font-medium text-slate-700">{page.bookPageRange}</span>
+                                    </>
+                                  )}
+                                  {page.sectionLabel && (
+                                    <>
+                                      <span aria-hidden="true" className="text-slate-300">·</span>
+                                      <span className="text-slate-500">{page.sectionLabel}</span>
+                                    </>
+                                  )}
+                                </div>
+
+                                <div className="flex items-center gap-2">
+                                  <button
+                                    type="button"
+                                    disabled={!prevPage}
+                                    onClick={() => prevPage && setFocusedPageNumber(prevPage.pageNumber)}
+                                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+                                  >
+                                    <ChevronLeft className="h-3.5 w-3.5" />
+                                    Sebelumnya
+                                  </button>
+                                  <span className="font-mono text-xs text-slate-500 tabular-nums">
+                                    {page.pageNumber} / {trueTotalPages}
+                                  </span>
+                                  {nextPage ? (
+                                    <button
+                                      type="button"
+                                      onClick={() => setFocusedPageNumber(nextPage.pageNumber)}
+                                      className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                                    >
+                                      Berikutnya
+                                      <ChevronRight className="h-3.5 w-3.5" />
+                                    </button>
+                                  ) : hasLockedPagesForGuest ? (
+                                    <button
+                                      type="button"
+                                      onClick={() => onOpenAuth?.()}
+                                      className="inline-flex items-center gap-1.5 rounded-lg border border-blue-900 bg-blue-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-950"
+                                    >
+                                      <Lock className="h-3.5 w-3.5" />
+                                      Hal. {activePeriodPages.length + 1} (Login)
+                                    </button>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      disabled
+                                      className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 opacity-40 cursor-not-allowed"
+                                    >
+                                      Berikutnya
+                                      <ChevronRight className="h-3.5 w-3.5" />
+                                    </button>
+                                  )}
+                                </div>
                               </div>
 
-                              <div className="flex items-center gap-2">
-                                <button
-                                  type="button"
-                                  disabled={!prevPage}
-                                  onClick={() => prevPage && setFocusedPageNumber(prevPage.pageNumber)}
-                                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
-                                >
-                                  <ChevronLeft className="h-3.5 w-3.5" />
-                                  Sebelumnya
-                                </button>
-                                <span className="font-mono text-xs text-slate-500 tabular-nums">
-                                  {page.pageNumber} / {activePeriodPages.length}
-                                </span>
-                                <button
-                                  type="button"
-                                  disabled={!nextPage}
-                                  onClick={() => nextPage && setFocusedPageNumber(nextPage.pageNumber)}
-                                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
-                                >
-                                  Berikutnya
-                                  <ChevronRight className="h-3.5 w-3.5" />
-                                </button>
+                              <div className="p-6 sm:p-8">
+                                <h3 className="text-xl font-bold text-slate-900 [text-wrap:balance]">
+                                  {page.title}
+                                </h3>
+                                <div className="mt-5 max-w-4xl whitespace-pre-line text-sm leading-7 text-slate-700">
+                                  {page.content}
+                                </div>
                               </div>
-                            </div>
+                            </article>
 
-                            <div className="p-6 sm:p-8">
-                              <h3 className="text-xl font-bold text-slate-900 [text-wrap:balance]">
-                                {page.title}
-                              </h3>
-                              <div className="mt-5 max-w-4xl whitespace-pre-line text-sm leading-7 text-slate-700">
-                                {page.content}
+                            {hasLockedPagesForGuest && (
+                              <div className="rounded-xl border border-slate-300 bg-slate-50 p-6 sm:p-8">
+                                <div className="flex flex-col justify-between gap-5 md:flex-row md:items-center">
+                                  <div className="flex items-start gap-4">
+                                    <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-blue-200 bg-blue-50 text-blue-900">
+                                      <Lock className="h-5 w-5" />
+                                    </div>
+                                    <div className="space-y-1.5">
+                                      <p className="font-mono text-xs font-semibold text-blue-900 tabular-nums">
+                                        Halaman {activePeriodPages.length + 1}–{trueTotalPages} Tertutup ({lockedPageNumbers.length} Halaman)
+                                      </p>
+                                      <h3 className="text-lg font-bold text-slate-900">
+                                        Akses Halaman 1–{trueTotalPages} Khusus Anggota Login
+                                      </h3>
+                                      <p className="max-w-2xl text-xs leading-relaxed text-slate-600 sm:text-sm">
+                                        Untuk pengunjung Tamu, naskah PKB {activePeriod.periodLabel} hanya dapat dibaca sampai halaman {activePeriodPages.length}. Masuk menggunakan akun Anggota SPM untuk membuka seluruh halaman (1–{trueTotalPages}) beserta dokumen PDF resmi.
+                                      </p>
+                                    </div>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() => onOpenAuth?.()}
+                                    className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg bg-blue-900 px-5 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-blue-950 whitespace-nowrap self-start md:self-center"
+                                  >
+                                    <Lock className="h-3.5 w-3.5" />
+                                    <span>Login Anggota (Buka Hal. 1–{trueTotalPages})</span>
+                                  </button>
+                                </div>
                               </div>
-                            </div>
-                          </article>
+                            )}
+                          </div>
                         );
                       })()
                     ) : (
@@ -1238,7 +1329,7 @@ export const NewsAndLaborPage: React.FC<NewsAndLaborPageProps> = ({
                                 )}
                               </div>
                               <span className="font-mono text-slate-500 tabular-nums">
-                                Halaman {page.pageNumber} dari {activePeriodPages.length}
+                                Halaman {page.pageNumber} dari {trueTotalPages}
                               </span>
                             </div>
 
@@ -1252,6 +1343,42 @@ export const NewsAndLaborPage: React.FC<NewsAndLaborPageProps> = ({
                             </div>
                           </article>
                         ))}
+
+                        {hasLockedPagesForGuest && (
+                          <div className="overflow-hidden rounded-xl border border-slate-300 bg-slate-50">
+                            <div className="border-b border-slate-200 bg-slate-100/80 px-6 py-3.5 text-xs">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <span className="inline-flex items-center gap-1.5 font-mono font-bold text-slate-800 tabular-nums">
+                                  <Lock className="h-3.5 w-3.5 text-blue-900" />
+                                  Halaman {activePeriodPages.length + 1} – {trueTotalPages} Tertutup
+                                </span>
+                                <span className="font-mono text-slate-500 tabular-nums">
+                                  {lockedPageNumbers.length} halaman tersisa khusus Anggota Login
+                                </span>
+                              </div>
+                            </div>
+                            <div className="p-6 sm:p-8">
+                              <div className="flex flex-col justify-between gap-6 lg:flex-row lg:items-center">
+                                <div className="max-w-2xl space-y-2">
+                                  <h3 className="text-lg font-bold text-slate-900 sm:text-xl">
+                                    Sisa Naskah PKB {activePeriod.periodLabel} (Halaman {activePeriodPages.length + 1}–{trueTotalPages}) Hanya untuk Anggota Login
+                                  </h3>
+                                  <p className="text-sm leading-relaxed text-slate-600">
+                                    Pengunjung tanpa login (Tamu) hanya dapat membaca sampai halaman {activePeriodPages.length}. Masuk sebagai anggota SPM untuk membuka halaman 1 sampai selesai ({trueTotalPages} halaman) serta mengunduh salinan PDF resmi.
+                                  </p>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => onOpenAuth?.()}
+                                  className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg bg-blue-900 px-5 py-3 text-xs font-semibold text-white transition-colors hover:bg-blue-950 whitespace-nowrap self-start lg:self-center"
+                                >
+                                  <Lock className="h-3.5 w-3.5" />
+                                  <span>Login Anggota untuk Buka Halaman 1–{trueTotalPages}</span>
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        )}
                       </div>
                     )}
                   </div>
@@ -1348,7 +1475,11 @@ export const NewsAndLaborPage: React.FC<NewsAndLaborPageProps> = ({
                   </button>
                 </div>
               </motion.div>
-            ) : null}
+            ) : (
+              <div className="rounded-xl border border-dashed border-slate-300 bg-white p-10 text-center text-sm text-slate-600">
+                Belum ada dokumen periode PKB yang tersedia saat ini.
+              </div>
+            )}
           </AnimatePresence>
         </div>
       )}
@@ -1469,7 +1600,7 @@ export const NewsAndLaborPage: React.FC<NewsAndLaborPageProps> = ({
                   {lightboxImage && (
                     <div className="mt-3 overflow-hidden rounded-lg border border-slate-200 bg-slate-950">
                       <img
-                        src={assetUrl(lightboxImage)}
+                        src={safeImageUrl(lightboxImage)}
                         alt="Pratinjau foto dokumentasi"
                         referrerPolicy="no-referrer"
                         className="max-h-96 w-full object-contain"
@@ -1489,7 +1620,7 @@ export const NewsAndLaborPage: React.FC<NewsAndLaborPageProps> = ({
                       >
                         <div className="aspect-4/3 overflow-hidden">
                           <img
-                            src={assetUrl(photoUrl)}
+                            src={safeImageUrl(photoUrl)}
                             alt={`Dokumentasi ${idx + 1} - ${selectedArticle.title}`}
                             referrerPolicy="no-referrer"
                             className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-105"
@@ -1527,25 +1658,52 @@ export const NewsAndLaborPage: React.FC<NewsAndLaborPageProps> = ({
                               </p>
                             </div>
                           </div>
-                          <a
-                            href={safeHrefUrl(att.url)}
-                            download={isExternal ? undefined : att.name}
-                            target={isExternal ? '_blank' : undefined}
-                            rel={isExternal ? 'noopener noreferrer' : undefined}
-                            className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg border border-blue-900 bg-white px-3.5 py-2 text-xs font-semibold text-blue-900 transition-colors hover:bg-blue-900 hover:text-white whitespace-nowrap"
-                          >
-                            {isExternal ? (
-                              <>
-                                <ExternalLink className="h-3.5 w-3.5" />
-                                Buka Dokumen
-                              </>
-                            ) : (
-                              <>
-                                <Download className="h-3.5 w-3.5" />
-                                Unduh Lampiran
-                              </>
-                            )}
-                          </a>
+                          {isProtectedDownloadUrl(att.url) ? (
+                            <button
+                              type="button"
+                              disabled={attachmentBusyId === att.id}
+                              onClick={async () => {
+                                if (!currentUser) {
+                                  onOpenAuth?.();
+                                  return;
+                                }
+                                setAttachmentBusyId(att.id);
+                                try {
+                                  await api.downloadProtectedFile(att.url, att.name);
+                                } catch (err) {
+                                  setDownloadError(
+                                    err instanceof Error ? err.message : 'Gagal mengunduh lampiran.'
+                                  );
+                                } finally {
+                                  setAttachmentBusyId(null);
+                                }
+                              }}
+                              className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg border border-blue-900 bg-white px-3.5 py-2 text-xs font-semibold text-blue-900 transition-colors hover:bg-blue-900 hover:text-white disabled:opacity-60 whitespace-nowrap"
+                            >
+                              <Download className="h-3.5 w-3.5" />
+                              {attachmentBusyId === att.id ? 'Mengunduh...' : 'Unduh Lampiran'}
+                            </button>
+                          ) : (
+                            <a
+                              href={safeHrefUrl(att.url)}
+                              download={isExternal ? undefined : att.name}
+                              target={isExternal ? '_blank' : undefined}
+                              rel={isExternal ? 'noopener noreferrer' : undefined}
+                              className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg border border-blue-900 bg-white px-3.5 py-2 text-xs font-semibold text-blue-900 transition-colors hover:bg-blue-900 hover:text-white whitespace-nowrap"
+                            >
+                              {isExternal ? (
+                                <>
+                                  <ExternalLink className="h-3.5 w-3.5" />
+                                  Buka Dokumen
+                                </>
+                              ) : (
+                                <>
+                                  <Download className="h-3.5 w-3.5" />
+                                  Unduh Lampiran
+                                </>
+                              )}
+                            </a>
+                          )}
                         </div>
                       );
                     })}

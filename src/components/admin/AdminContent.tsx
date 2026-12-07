@@ -36,7 +36,7 @@ import {
   Filter,
   Tag,
 } from 'lucide-react';
-import { AdminOverviewResponse, api } from '../../lib/api';
+import { AdminOverviewResponse, api, isProtectedDownloadUrl } from '../../lib/api';
 import { safeHrefUrl, safeImageUrl } from '../../lib/assetUrl';
 import { resolveHeroSettings } from '../../lib/heroSlides';
 import { HeroSlideshowEditor } from './HeroSlideshowEditor';
@@ -303,6 +303,15 @@ export const AdminContent: React.FC<AdminContentProps> = ({ mode, data, onRefres
       setErrorMsg(err instanceof Error ? err.message : fallbackError);
     } finally {
       setBusy(false);
+    }
+  };
+
+  const handleDownloadProtected = async (rawUrl: string, fallbackName = 'dokumen-spm.pdf') => {
+    setErrorMsg('');
+    try {
+      await api.downloadProtectedFile(rawUrl, fallbackName);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal mengunduh berkas dokumen.');
     }
   };
 
@@ -2436,17 +2445,26 @@ export const AdminContent: React.FC<AdminContentProps> = ({ mode, data, onRefres
                   <span className="truncate font-medium">
                     Lampiran aktif: {docAttachmentName || 'Tautan Dokumen'} ({docFileSize})
                   </span>
-                  {safeHrefUrl(docAttachmentUrl) !== '#' && (
-                    <a
-                      href={safeHrefUrl(docAttachmentUrl)}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      download={docAttachmentName || undefined}
-                      className="shrink-0 font-semibold text-emerald-900 underline"
-                    >
-                      Cek Berkas
-                    </a>
-                  )}
+                  {safeHrefUrl(docAttachmentUrl) !== '#' &&
+                    (isProtectedDownloadUrl(docAttachmentUrl) ? (
+                      <button
+                        type="button"
+                        onClick={() => handleDownloadProtected(docAttachmentUrl, docAttachmentName || 'dokumen-spm.pdf')}
+                        className="shrink-0 font-semibold text-emerald-900 underline"
+                      >
+                        Cek Berkas
+                      </button>
+                    ) : (
+                      <a
+                        href={safeHrefUrl(docAttachmentUrl)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        download={docAttachmentName || undefined}
+                        className="shrink-0 font-semibold text-emerald-900 underline"
+                      >
+                        Cek Berkas
+                      </a>
+                    ))}
                 </div>
               )}
 
@@ -2822,18 +2840,33 @@ export const AdminContent: React.FC<AdminContentProps> = ({ mode, data, onRefres
                             Baca
                           </button>
 
-                          {safeAttachment !== '#' && (
-                            <a
-                              href={safeAttachment}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              download={doc.attachmentName || undefined}
-                              className="inline-flex items-center gap-1 rounded border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-800 hover:bg-emerald-100"
-                            >
-                              <Download className="h-3 w-3" />
-                              Unduh
-                            </a>
-                          )}
+                          {safeAttachment !== '#' &&
+                            (isProtectedDownloadUrl(doc.attachmentUrl) ? (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleDownloadProtected(
+                                    doc.attachmentUrl!,
+                                    doc.attachmentName || `${doc.title}.pdf`
+                                  )
+                                }
+                                className="inline-flex items-center gap-1 rounded border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-800 hover:bg-emerald-100"
+                              >
+                                <Download className="h-3 w-3" />
+                                Unduh
+                              </button>
+                            ) : (
+                              <a
+                                href={safeAttachment}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                download={doc.attachmentName || undefined}
+                                className="inline-flex items-center gap-1 rounded border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-800 hover:bg-emerald-100"
+                              >
+                                <Download className="h-3 w-3" />
+                                Unduh
+                              </a>
+                            ))}
 
                           <button
                             type="button"
@@ -2963,16 +2996,32 @@ export const AdminContent: React.FC<AdminContentProps> = ({ mode, data, onRefres
                       <span className="truncate font-medium text-emerald-900">
                         Lampiran: {docPreviewModal.attachmentName || 'Berkas Dokumen'}
                       </span>
-                      <a
-                        href={safeHrefUrl(docPreviewModal.attachmentUrl)}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        download={docPreviewModal.attachmentName || undefined}
-                        className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-emerald-700 px-3 py-1.5 font-semibold text-white hover:bg-emerald-800"
-                      >
-                        <Download className="h-3.5 w-3.5" />
-                        Unduh / Buka
-                      </a>
+                      {isProtectedDownloadUrl(docPreviewModal.attachmentUrl) ? (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleDownloadProtected(
+                              docPreviewModal.attachmentUrl!,
+                              docPreviewModal.attachmentName || `${docPreviewModal.title}.pdf`
+                            )
+                          }
+                          className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-emerald-700 px-3 py-1.5 font-semibold text-white hover:bg-emerald-800"
+                        >
+                          <Download className="h-3.5 w-3.5" />
+                          Unduh
+                        </button>
+                      ) : (
+                        <a
+                          href={safeHrefUrl(docPreviewModal.attachmentUrl)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          download={docPreviewModal.attachmentName || undefined}
+                          className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-emerald-700 px-3 py-1.5 font-semibold text-white hover:bg-emerald-800"
+                        >
+                          <Download className="h-3.5 w-3.5" />
+                          Unduh / Buka
+                        </a>
+                      )}
                     </div>
                   )}
               </div>
@@ -3590,16 +3639,27 @@ export const AdminContent: React.FC<AdminContentProps> = ({ mode, data, onRefres
                         </div>
                       </div>
                       <div className="flex items-center gap-1.5 shrink-0">
-                        <a
-                          href={safeHrefUrl(att.url)}
-                          download={att.name}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="rounded border border-slate-200 p-1 text-slate-600 hover:bg-slate-50"
-                          title="Unduh / Pratinjau"
-                        >
-                          <Download className="h-3.5 w-3.5" />
-                        </a>
+                        {isProtectedDownloadUrl(att.url) ? (
+                          <button
+                            type="button"
+                            onClick={() => handleDownloadProtected(att.url, att.name)}
+                            className="rounded border border-slate-200 p-1 text-slate-600 hover:bg-slate-50"
+                            title="Unduh lampiran"
+                          >
+                            <Download className="h-3.5 w-3.5" />
+                          </button>
+                        ) : (
+                          <a
+                            href={safeHrefUrl(att.url)}
+                            download={att.name}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="rounded border border-slate-200 p-1 text-slate-600 hover:bg-slate-50"
+                            title="Unduh / Pratinjau"
+                          >
+                            <Download className="h-3.5 w-3.5" />
+                          </a>
+                        )}
                         <button
                           type="button"
                           onClick={() => setNewsAttachments((prev) => prev.filter((item) => item.id !== att.id))}
@@ -4649,16 +4709,27 @@ export const AdminContent: React.FC<AdminContentProps> = ({ mode, data, onRefres
                           >
                             <Eye className="h-3.5 w-3.5" />
                           </button>
-                          <a
-                            href={safeHrefUrl(asset.url)}
-                            download={isExternal ? undefined : asset.name}
-                            target={isExternal ? '_blank' : undefined}
-                            rel={isExternal ? 'noopener noreferrer' : undefined}
-                            title={isExternal ? 'Buka tautan dokumen' : 'Unduh berkas'}
-                            className="rounded border border-slate-200 bg-white p-1.5 text-slate-600 hover:bg-slate-50 hover:text-slate-900"
-                          >
-                            {isExternal ? <ExternalLink className="h-3.5 w-3.5" /> : <Download className="h-3.5 w-3.5" />}
-                          </a>
+                          {isProtectedDownloadUrl(asset.url) ? (
+                            <button
+                              type="button"
+                              onClick={() => handleDownloadProtected(asset.url, asset.name)}
+                              title="Unduh berkas"
+                              className="rounded border border-slate-200 bg-white p-1.5 text-slate-600 hover:bg-slate-50 hover:text-slate-900"
+                            >
+                              <Download className="h-3.5 w-3.5" />
+                            </button>
+                          ) : (
+                            <a
+                              href={safeHrefUrl(asset.url)}
+                              download={isExternal ? undefined : asset.name}
+                              target={isExternal ? '_blank' : undefined}
+                              rel={isExternal ? 'noopener noreferrer' : undefined}
+                              title={isExternal ? 'Buka tautan dokumen' : 'Unduh berkas'}
+                              className="rounded border border-slate-200 bg-white p-1.5 text-slate-600 hover:bg-slate-50 hover:text-slate-900"
+                            >
+                              {isExternal ? <ExternalLink className="h-3.5 w-3.5" /> : <Download className="h-3.5 w-3.5" />}
+                            </a>
+                          )}
                           <button
                             type="button"
                             onClick={() => handleCopyUrl(asset)}
@@ -4794,16 +4865,27 @@ export const AdminContent: React.FC<AdminContentProps> = ({ mode, data, onRefres
                           >
                             <Eye className="h-3.5 w-3.5" />
                           </button>
-                          <a
-                            href={safeHrefUrl(asset.url)}
-                            download={isExternal ? undefined : asset.name}
-                            target={isExternal ? '_blank' : undefined}
-                            rel={isExternal ? 'noopener noreferrer' : undefined}
-                            title="Unduh"
-                            className="rounded border border-slate-200 bg-white p-1 text-slate-600 hover:bg-slate-50"
-                          >
-                            <Download className="h-3.5 w-3.5" />
-                          </a>
+                          {isProtectedDownloadUrl(asset.url) ? (
+                            <button
+                              type="button"
+                              onClick={() => handleDownloadProtected(asset.url, asset.name)}
+                              title="Unduh"
+                              className="rounded border border-slate-200 bg-white p-1 text-slate-600 hover:bg-slate-50"
+                            >
+                              <Download className="h-3.5 w-3.5" />
+                            </button>
+                          ) : (
+                            <a
+                              href={safeHrefUrl(asset.url)}
+                              download={isExternal ? undefined : asset.name}
+                              target={isExternal ? '_blank' : undefined}
+                              rel={isExternal ? 'noopener noreferrer' : undefined}
+                              title="Unduh"
+                              className="rounded border border-slate-200 bg-white p-1 text-slate-600 hover:bg-slate-50"
+                            >
+                              <Download className="h-3.5 w-3.5" />
+                            </a>
+                          )}
                           {onSwitchMode && (
                             <button
                               type="button"
@@ -4933,16 +5015,27 @@ export const AdminContent: React.FC<AdminContentProps> = ({ mode, data, onRefres
 
               <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 bg-slate-50 px-6 py-3.5 rounded-b-xl">
                 <div className="flex items-center gap-2">
-                  <a
-                    href={safeHrefUrl(previewMediaAsset.url)}
-                    download={/^https?:\/\//i.test(previewMediaAsset.url) ? undefined : previewMediaAsset.name}
-                    target={/^https?:\/\//i.test(previewMediaAsset.url) ? '_blank' : undefined}
-                    rel={/^https?:\/\//i.test(previewMediaAsset.url) ? 'noopener noreferrer' : undefined}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-blue-900 bg-white px-3.5 py-2 text-xs font-semibold text-blue-900 hover:bg-blue-900 hover:text-white transition-colors"
-                  >
-                    <Download className="h-3.5 w-3.5" />
-                    Unduh / Buka Berkas
-                  </a>
+                  {isProtectedDownloadUrl(previewMediaAsset.url) ? (
+                    <button
+                      type="button"
+                      onClick={() => handleDownloadProtected(previewMediaAsset.url, previewMediaAsset.name)}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-blue-900 bg-white px-3.5 py-2 text-xs font-semibold text-blue-900 hover:bg-blue-900 hover:text-white transition-colors"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      Unduh Berkas
+                    </button>
+                  ) : (
+                    <a
+                      href={safeHrefUrl(previewMediaAsset.url)}
+                      download={/^https?:\/\//i.test(previewMediaAsset.url) ? undefined : previewMediaAsset.name}
+                      target={/^https?:\/\//i.test(previewMediaAsset.url) ? '_blank' : undefined}
+                      rel={/^https?:\/\//i.test(previewMediaAsset.url) ? 'noopener noreferrer' : undefined}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-blue-900 bg-white px-3.5 py-2 text-xs font-semibold text-blue-900 hover:bg-blue-900 hover:text-white transition-colors"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      Unduh / Buka Berkas
+                    </a>
+                  )}
                   {onSwitchMode && (
                     <button
                       type="button"
@@ -5428,17 +5521,32 @@ export const AdminContent: React.FC<AdminContentProps> = ({ mode, data, onRefres
                         {a.targetAudience && <span>Sasaran: {a.targetAudience}</span>}
                         {a.issuerName && <span>Penerbit: {a.issuerName}</span>}
                         {a.validUntil && <span>Berlaku s.d. {a.validUntil}</span>}
-                        {safeAttHref && (
-                          <a
-                            href={safeAttHref}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 font-semibold text-blue-900 hover:underline"
-                          >
-                            <Paperclip className="h-3 w-3" />
-                            {a.attachmentLabel || 'Lihat Lampiran'}
-                          </a>
-                        )}
+                        {safeAttHref &&
+                          (isProtectedDownloadUrl(a.attachmentUrl) ? (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleDownloadProtected(
+                                  a.attachmentUrl!,
+                                  a.attachmentLabel || `${a.title}.pdf`
+                                )
+                              }
+                              className="inline-flex items-center gap-1 font-semibold text-blue-900 hover:underline"
+                            >
+                              <Paperclip className="h-3 w-3" />
+                              {a.attachmentLabel || 'Unduh Lampiran'}
+                            </button>
+                          ) : (
+                            <a
+                              href={safeAttHref}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 font-semibold text-blue-900 hover:underline"
+                            >
+                              <Paperclip className="h-3 w-3" />
+                              {a.attachmentLabel || 'Lihat Lampiran'}
+                            </a>
+                          ))}
                       </div>
                     )}
                   </div>

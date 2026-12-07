@@ -212,9 +212,77 @@ export interface Complaint {
   subject: string;
   chronology: string;
   createdAt: string;
+  resolvedAt?: string;
   status: 'Diajukan' | 'Verifikasi' | 'Mediasi Bipartit' | 'Selesai';
   assignedOfficer?: string;
   resolutionNotes?: string;
+}
+
+export interface BipartitHistoryCase {
+  id: string;
+  ticketNumber: string;
+  createdAt: string;
+  resolvedAt?: string;
+  departmentId: string;
+  departmentName: string;
+  category: Complaint['category'];
+  urgency: Complaint['urgency'];
+  subject: string;
+  status: Complaint['status'];
+  assignedOfficer?: string;
+  resolutionNotes?: string;
+  authorName?: string;
+}
+
+export interface BipartitYearHistory {
+  year: number;
+  periodLabel: string;
+  totalCases: number;
+  resolvedCases: number;
+  mediasiCases: number;
+  openCases: number;
+  resolutionRatePct: number;
+  byStatus: {
+    Diajukan: number;
+    Verifikasi: number;
+    'Mediasi Bipartit': number;
+    Selesai: number;
+  };
+  byCategory: {
+    category: Complaint['category'];
+    total: number;
+    resolved: number;
+  }[];
+  byUrgency: {
+    Mendesak: number;
+    Tinggi: number;
+    Normal: number;
+  };
+  byDepartment: {
+    departmentId: string;
+    departmentName: string;
+    total: number;
+    resolved: number;
+  }[];
+  byMonth: {
+    month: number;
+    label: string;
+    total: number;
+    resolved: number;
+  }[];
+  cases: BipartitHistoryCase[];
+  archivedAt: string;
+  resetReason: 'Pergantian Tahun Otomatis' | 'Reset Manual Pengurus';
+}
+
+export interface PublicBipartitYearSummary {
+  year: number;
+  periodLabel: string;
+  totalCases: number;
+  resolvedCases: number;
+  openCases: number;
+  resolutionRatePct: number;
+  archivedAt: string;
 }
 
 export interface Consultation {
@@ -355,6 +423,8 @@ export interface PkbPeriod {
   memberOnlyDocument?: boolean;
   clauses: PkbClause[];
   pages?: PkbDocumentPage[];
+  totalPages?: number;
+  guestPreviewOnly?: boolean;
   orderIndex: number;
   updatedAt: string;
 }
@@ -444,6 +514,10 @@ export interface SystemSettings {
   heroAutoPlay?: boolean;
   heroIntervalSec?: number;
   heroMotionStyle?: HeroMotionStyle;
+  bipartitResetInitialized?: boolean;
+  bipartitActiveYear?: number;
+  bipartitLastResetAt?: string;
+  bipartitYearlyHistory?: BipartitYearHistory[];
 }
 
 export interface AuditLog {

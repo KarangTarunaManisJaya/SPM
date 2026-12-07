@@ -9,6 +9,7 @@ import {
   Clock,
   Download,
   Filter,
+  History,
   Layers,
   LayoutGrid,
   List,
@@ -21,6 +22,7 @@ import {
   UserCheck,
 } from 'lucide-react';
 import { AdminOverviewResponse, api } from '../../lib/api';
+import { BipartitHistoryPanel } from './BipartitHistoryPanel';
 import {
   Aspiration,
   AspirationCategory,
@@ -137,7 +139,7 @@ export const AdminAdvocacy: React.FC<AdminAdvocacyProps> = ({ mode, data, onRefr
   const [cmpNotes, setCmpNotes] = useState<Record<string, string>>({});
 
   // Separation, Filtering, Grouping & Sorting for Pengaduan
-  const [advocacySection, setAdvocacySection] = useState<'semua' | 'pengaduan' | 'konsultasi'>('semua');
+  const [advocacySection, setAdvocacySection] = useState<'semua' | 'pengaduan' | 'konsultasi' | 'riwayat'>('semua');
   const [cmpSearch, setCmpSearch] = useState('');
   const [cmpFilterStatus, setCmpFilterStatus] = useState<'Semua' | Complaint['status']>('Semua');
   const [cmpFilterCategory, setCmpFilterCategory] = useState<'Semua' | Complaint['category']>('Semua');
@@ -2052,14 +2054,34 @@ export const AdminAdvocacy: React.FC<AdminAdvocacyProps> = ({ mode, data, onRefr
             <MessageSquare className="h-3.5 w-3.5 text-blue-900" />
             Antrian Konsultasi ({consultationsList.length})
           </button>
+          <button
+            type="button"
+            onClick={() => setAdvocacySection('riwayat')}
+            className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
+              advocacySection === 'riwayat'
+                ? 'bg-white text-slate-900 shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <History className="h-3.5 w-3.5 text-blue-900" />
+            Riwayat Bipartit Tahunan ({(data.settings.bipartitYearlyHistory || []).length} Arsip)
+          </button>
         </div>
 
         <p className="text-xs text-slate-500">
-          Menampilkan{' '}
+          Siklus Tahun{' '}
+          <strong className="font-mono text-slate-800">
+            {data.settings.bipartitActiveYear || new Date().getFullYear()}
+          </strong>{' '}
+          (reset ke 0 tiap 1 Jan) ·{' '}
           <strong className="font-mono text-slate-800">{filteredComplaints.length}</strong> pengaduan &amp;{' '}
           <strong className="font-mono text-slate-800">{filteredConsultations.length}</strong> konsultasi
         </p>
       </div>
+
+      {advocacySection === 'riwayat' && (
+        <BipartitHistoryPanel settings={data.settings} complaints={complaintsList} />
+      )}
 
       {noticeMsg && (
         <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-medium text-emerald-800">

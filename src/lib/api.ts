@@ -25,6 +25,7 @@ import {
   PkbPeriodStatus,
   Poll,
   PollCategory,
+  PublicBipartitYearSummary,
   PublicUser,
   SystemSettings,
   UnionDocument,
@@ -83,6 +84,33 @@ export function resolveApiUrl(url: string): string {
   return API_BASE ? `${API_BASE}${url}` : url;
 }
 
+const LEGACY_PROTECTED_PDF_MAP: Record<string, string> = {
+  '/assets/aistudio/PKB_2026_362156e8.pdf': '/api/portal/pkb-periods/pkb-2026-2028/download',
+  '/assets/aistudio/PKB_2024_42edd604.pdf': '/api/portal/pkb-periods/pkb-2024-2026/download',
+};
+
+export function normalizeProtectedDownloadPath(rawUrl?: string): string {
+  if (typeof rawUrl !== 'string') return '';
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return '';
+  if (LEGACY_PROTECTED_PDF_MAP[trimmed]) {
+    return LEGACY_PROTECTED_PDF_MAP[trimmed];
+  }
+  return trimmed;
+}
+
+export function isProtectedDownloadUrl(rawUrl?: string): boolean {
+  const normalized = normalizeProtectedDownloadPath(rawUrl);
+  if (!normalized) return false;
+  if (normalized.startsWith('/api/portal/')) return true;
+  try {
+    const parsed = new URL(normalized, 'http://localhost');
+    return parsed.pathname.startsWith('/api/portal/');
+  } catch {
+    return false;
+  }
+}
+
 async function request<T>(url: string, options: RequestInit = {}): Promise<T> {
   const token = getStoredToken();
   const headers: Record<string, string> = {
@@ -135,6 +163,9 @@ export interface PublicOverviewResponse {
     totalDepartments: number;
     activeOfficers: number;
     resolvedCases: number;
+    bipartitYear?: number;
+    bipartitTotalCases?: number;
+    bipartitYearlyHistory?: PublicBipartitYearSummary[];
   };
   officers: OrgOfficer[];
   departments: Department[];
@@ -234,6 +265,15 @@ export const api = {
     );
   },
 
+  getBootstrapStatus: () =>
+    request<{ needsAdminSetup: boolean }>('/api/auth/bootstrap-status'),
+
+  bootstrapAdmin: (password: string) =>
+    request<{ token: string; user: PublicUser }>('/api/auth/bootstrap-admin', {
+      method: 'POST',
+      body: JSON.stringify({ password }),
+    }),
+
   login: (username: string, password: string) =>
     request<{ token: string; user: PublicUser }>('/api/auth/login', {
       method: 'POST',
@@ -287,6 +327,50 @@ export const api = {
 
   // Portal Anggota
   getPortalWorkspace: () => request<PortalWorkspaceResponse>('/api/portal/workspace'),
+
+  downloadProtectedFile: async (rawUrl: string, fallbackFilename = 'dokumen-spm.pdf'): Promise<void> => {
+    const token = getStoredToken();
+    if (!token) {
+      throw new Error('Silakan login sebagai anggota terlebih dahulu untuk mengunduh dokumen ini.');
+    }
+    const targetPath = normalizeProtectedDownloadPath(rawUrl);
+    if (!targetPath) {
+      throw new Error('Tautan unduhan dokumen tidak valid.');
+    }
+
+    let res: Response;
+    try {
+      res = await fetch(resolveApiUrl(targetPath), {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+    } catch {
+      throw new Error('Gagal terhubung ke server saat mengunduh dokumen.');
+    }
+
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      throw new Error(
+        (errData as { error?: string }).error ||
+          (res.status === 401
+            ? 'Sesi login tidak valid atau belum login sebagai anggota SPM.'
+            : 'Gagal mengunduh berkas dokumen.')
+      );
+    }
+
+    const disposition = res.headers.get('content-disposition') || '';
+    const filenameMatch = /filename="?([^";\n]+)"?/i.exec(disposition);
+    const resolvedFilename = (filenameMatch?.[1] || fallbackFilename || 'dokumen-spm.pdf').trim();
+
+    const blob = await res.blob();
+    const objectUrl = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = objectUrl;
+    anchor.download = resolvedFilename;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1500);
+  },
 
   updateProfile: (payload: Partial<PublicUser>) =>
     request<{ user: PublicUser }>('/api/portal/profile', {
@@ -529,6 +613,7 @@ export const api = {
   adminCreateUser: (payload: Record<string, unknown>) =>
     request<{
       user: PublicUser;
+      generatedPassword?: string;
       createdDues?: boolean;
       createdNotification?: boolean;
       createdOfficer?: boolean;

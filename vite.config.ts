@@ -81,7 +81,10 @@ export default defineConfig(() => {
                 activeDepartments: activeDeptCount,
                 totalDepartments: seed.departments.length,
                 activeOfficers: seed.officers.filter((o) => o.isCurrent).length,
-                resolvedCases: seed.complaints.filter((c) => c.status === 'Selesai').length + 42,
+                resolvedCases: seed.complaints.filter((c) => c.status === 'Selesai').length,
+                bipartitYear: seed.settings.bipartitActiveYear || new Date().getFullYear(),
+                bipartitTotalCases: seed.complaints.length,
+                bipartitYearlyHistory: [],
               },
               officers: allowed.has('struktur') ? seed.officers : [],
               departments: allowed.has('departemen')
@@ -118,6 +121,25 @@ export default defineConfig(() => {
                 : [],
               publicDocuments: allowed.has('tentang')
                 ? seed.documents.filter((d) => !d.memberOnly)
+                : [],
+              pkbPeriods: allowed.has('ketenagakerjaan')
+                ? (seed.pkbPeriods || []).map((period) => {
+                    const sortedPages = Array.isArray(period.pages)
+                      ? [...period.pages].sort((a, b) => a.pageNumber - b.pageNumber)
+                      : [];
+                    const guestPages = sortedPages
+                      .filter((pg, idx) => (pg.pageNumber ?? idx + 1) <= 4)
+                      .slice(0, 4);
+                    return {
+                      ...period,
+                      pages: guestPages,
+                      totalPages: sortedPages.length,
+                      guestPreviewOnly: sortedPages.length > guestPages.length,
+                      memberOnlyDocument: true,
+                      attachmentUrl: undefined,
+                      attachmentName: undefined,
+                    };
+                  })
                 : [],
             };
 

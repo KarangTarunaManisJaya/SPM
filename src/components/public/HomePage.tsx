@@ -345,7 +345,9 @@ export const HomePage: React.FC<HomePageProps> = ({
             <p className="mt-2 font-mono text-3xl font-bold text-slate-900 tabular-nums">
               {stats.resolvedCases}
             </p>
-            <p className="mt-1 text-xs text-slate-500">Advokasi & mediasi diselesaikan</p>
+            <p className="mt-1 text-xs text-slate-500">
+              Tahun {stats.bipartitYear || new Date().getFullYear()} · Direset tiap tahun
+            </p>
           </div>
         </div>
       </section>
@@ -362,11 +364,16 @@ export const HomePage: React.FC<HomePageProps> = ({
                     alt={`Potret ${settings.chairmanName}, Ketua SPM Farmasi`}
                     referrerPolicy="no-referrer"
                     onError={() => setKetuaImgError(true)}
-                    className="h-full w-full object-cover"
+                    className="h-full w-full object-cover object-[50%_22%]"
                   />
                 ) : (
                   <div className="flex h-full w-full items-center justify-center bg-slate-100 text-lg font-bold text-slate-600">
-                    AS
+                    {(settings.chairmanName || 'KS')
+                      .split(/\s+/)
+                      .filter(Boolean)
+                      .slice(0, 2)
+                      .map((part) => part[0]?.toUpperCase() || '')
+                      .join('') || 'KS'}
                   </div>
                 )}
               </div>

@@ -3,6 +3,7 @@ import fs from 'fs';
 import path from 'path';
 import { createClient, type Client, type InStatement } from '@libsql/client';
 import { MediaAsset, SpmDatabase, UserAccount, PublicUser, LoginLog } from '../src/types/spm.js';
+import { ensureAnnualBipartitCycle } from './bipartitHistory.js';
 import { createInitialPkbPeriods, createSeedDatabase } from './seedData.js';
 import {
   PKB_2026_CLAUSES,
@@ -523,6 +524,10 @@ function normalizeDatabase(db: SpmDatabase): boolean {
 
   if (!Array.isArray(db.complaints)) {
     db.complaints = [];
+    dirty = true;
+  }
+
+  if (ensureAnnualBipartitCycle(db)) {
     dirty = true;
   }
 

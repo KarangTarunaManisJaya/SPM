@@ -602,8 +602,8 @@ export const PortalSidebarApp: React.FC<PortalSidebarAppProps> = ({
     e.preventDefault();
     setPwSaved('');
     setPwError('');
-    if (newPw.length < 6) {
-      setPwError('Kata sandi baru minimal 6 karakter.');
+    if (newPw.length < 8) {
+      setPwError('Kata sandi baru minimal 8 karakter.');
       return;
     }
     if (newPw !== confirmPw) {
@@ -1203,10 +1203,10 @@ export const PortalSidebarApp: React.FC<PortalSidebarAppProps> = ({
                           <input
                             type={showNewPw ? 'text' : 'password'}
                             required
-                            minLength={6}
+                            minLength={8}
                             value={newPw}
                             onChange={(e) => setNewPw(e.target.value)}
-                            placeholder="Minimal 6 karakter"
+                            placeholder="Minimal 8 karakter"
                             className="w-full rounded-lg border border-slate-300 px-3 py-2 pr-10 text-sm focus:border-blue-900 focus:outline-hidden"
                           />
                           <button
@@ -1224,7 +1224,7 @@ export const PortalSidebarApp: React.FC<PortalSidebarAppProps> = ({
                         <input
                           type={showNewPw ? 'text' : 'password'}
                           required
-                          minLength={6}
+                          minLength={8}
                           value={confirmPw}
                           onChange={(e) => setConfirmPw(e.target.value)}
                           placeholder="Ulangi kata sandi baru"

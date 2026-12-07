@@ -37,6 +37,7 @@ import { motion } from 'motion/react';
 import { AdminOverviewResponse } from '../../lib/api';
 import { Department, PublicUser } from '../../types/spm';
 import { AdminTab } from './AdminSidebarApp';
+import { BipartitHistoryPanel } from './BipartitHistoryPanel';
 
 interface AdminReportsProps {
   data: AdminOverviewResponse;
@@ -630,7 +631,9 @@ export const AdminReports: React.FC<AdminReportsProps> = ({
 
         <div className="rounded-xl border border-slate-200 bg-white p-5">
           <div className="flex items-center justify-between">
-            <p className="text-xs font-medium text-slate-500">Penyelesaian Pengaduan (Advokasi)</p>
+            <p className="text-xs font-medium text-slate-500">
+              Penyelesaian Bipartit ({data.settings.bipartitActiveYear || new Date().getFullYear()})
+            </p>
             <ShieldAlert className="h-4 w-4 text-amber-600" />
           </div>
           <div className="mt-2 flex items-baseline justify-between gap-2">
@@ -643,8 +646,8 @@ export const AdminReports: React.FC<AdminReportsProps> = ({
           </div>
           <p className="mt-1.5 text-[11px] text-slate-500">
             Berjalan: <strong className="text-amber-700">{advocacyStats.complaintsOpen}</strong> · Mendesak:{' '}
-            <strong className="text-red-700">{advocacyStats.byUrgency.Mendesak}</strong> · Tinggi:{' '}
-            <strong className="text-slate-700">{advocacyStats.byUrgency.Tinggi}</strong>
+            <strong className="text-red-700">{advocacyStats.byUrgency.Mendesak}</strong> · Arsip tahunan:{' '}
+            <strong className="text-slate-700">{(data.settings.bipartitYearlyHistory || []).length} thn</strong>
           </p>
         </div>
 
@@ -1151,7 +1154,10 @@ export const AdminReports: React.FC<AdminReportsProps> = ({
 
       {/* SECTION 3: STATISTIK ADVOKASI & KEANGGOTAAN */}
       {section === 'advokasi' && (
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+        <div className="space-y-6">
+          <BipartitHistoryPanel settings={data.settings} complaints={data.complaints} />
+
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
           <div className="rounded-xl border border-slate-200 bg-white p-6 space-y-5">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div>
@@ -1327,6 +1333,7 @@ export const AdminReports: React.FC<AdminReportsProps> = ({
               </div>
             </div>
           </div>
+        </div>
         </div>
       )}
 

@@ -1,7 +1,7 @@
 # Security Summary
 
-**Reviewed Files**: 22
-**Issues Resolved**: 10
+**Reviewed Files**: 29
+**Issues Resolved**: 14
 
 ### Issues Resolved
 | Area | File | Line | What Was Happening | Impact | Status | How It Was Fixed |
@@ -15,7 +15,11 @@
 | HTTP Security Headers & Cache Protection | `server/app.ts` | 682 | Responses exposed `X-Powered-By` and omitted hardening headers and `no-store` directives on authenticated endpoints. | Medium | Fixed | Disabled `x-powered-by`, added `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Permissions-Policy`, `X-DNS-Prefetch-Control`, and `Cross-Origin-Opener-Policy`, and enforced `Cache-Control: no-store` on `/api/auth/*`, `/api/admin/*`, and `/api/portal/*` while keeping preview iframe compatibility. |
 | Strict Input & Enum Validation | `server/app.ts` | 3239 | Several public, member portal, and staff update endpoints accepted unbounded text lengths or arbitrary status/category strings without allowlist checks. | Medium | Fixed | Enforced explicit status/category allowlists (`400` on invalid staff status updates, safe default clamping on public/portal submissions), bounded string lengths, and pre-mutation remote sync. |
 | Legacy Constant-Time Password Check & ID Entropy | `server/db.ts` | 122 | Legacy non-scrypt password comparisons used `===`, and audit/login log IDs used `Math.random()`. | Low | Fixed | Replaced legacy comparison with constant-time `crypto.timingSafeEqual` over SHA-256 digests and switched log ID suffixes to `crypto.randomBytes(3)`. |
-| Real-Time Connection & Polling Exhaustion | `server/app.ts`, `server.ts` | 760, 77 | Unbounded SSE and WebSocket connections could exhaust server resources, and each SSE client spawned a separate database sync interval. | Low | Fixed | Capped concurrent SSE and WebSocket clients (`100` each) and consolidated SSE remote polling into a single shared background timer. |
+| Real-Time Connection & Polling Exhaustion | `server/app.ts`, `server.ts` | 760, 74 | Unbounded SSE and WebSocket connections could exhaust server resources, and each SSE client spawned a separate database sync interval. | Low | Fixed | Capped concurrent SSE and WebSocket clients (`100` each) and consolidated SSE remote polling into a single shared background timer. |
+| Member-Only PKB PDF Exposure | `server/app.ts`, `src/lib/api.ts`, `src/components/public/NewsAndLaborPage.tsx`, `src/components/portal/PortalCommunityModules.tsx`, `src/components/admin/AdminPkbPeriodsPanel.tsx`, `src/components/admin/AdminContent.tsx` | 885, 297, 886, 819, 777, 308 | Official PKB PDFs previously sat inside the public static folder (`public/assets/aistudio/`), and browser download links omitted Bearer authentication headers. | High | Fixed | Moved PKB PDFs to `server/protected-assets/`, blocked legacy public paths (`401`), gated downloads behind `requireAuth` (`/api/portal/pkb-periods/:id/download`, `/api/portal/documents/:id/download`), and routed client downloads through authenticated Blob fetches. |
+| First-Run Admin Bootstrap & Password Policy Mismatch | `server/app.ts`, `src/components/auth/FirstEntryLoginGate.tsx`, `src/components/AuthModal.tsx`, `src/components/portal/PortalSidebarApp.tsx`, `src/components/admin/AdminMembersOrg.tsx` | 1361, 64, 51, 605, 976 | Fresh deployments needed a safe first-time administrator activation flow, and client forms accepted 6-character passwords while the server required 8. | High | Fixed | Added `/api/auth/bootstrap-status` and `/api/auth/bootstrap-admin` (locked with `409` once initialized), added first-run setup UI in login screens, aligned all client forms to an 8-character minimum, and surfaced server-generated temporary passwords cleanly. |
+| WebSocket Origin Bypass & Prototype Key Injection | `server.ts`, `server/app.ts` | 82, 864 | WebSocket upgrade requests lacked explicit `Origin` allowlist checks, and incoming JSON bodies/queries could include `__proto__` or `constructor` keys. | Medium | Fixed | Enforced `isAllowedCorsOrigin` inside WebSocket `verifyClient` (`403` for untrusted origins) and stripped `__proto__`, `prototype`, and `constructor` keys recursively on incoming API requests. |
+| Production Asset Bundle Resolution | `src/lib/assetUrl.ts`, `src/components/public/HomePage.tsx`, `src/components/public/OrganizationPage.tsx` | 1, 361, 165 | Asset helper paths under `/src/assets/images/*` could miss hashed Vite bundle URLs in production builds, and portrait crops centered poorly on vertical photos. | Low | Fixed | Resolved `/src/assets/images/*` via `import.meta.glob` in `assetUrl` and applied consistent `object-[50%_22%]` portrait framing. |
 
 ### Safeguards Verified
 | Area | File | How It's Protected |
@@ -179,3 +183,81 @@ Added allowlist validation on staff status updates (`VALID_ASPIRATION_STATUSES`,
 
 #### Conclusion
 **Fix Verified** - Arbitrary status values are rejected and full or unauthenticated event registrations are consistently blocked.
+
+---
+
+### 7. Member-Only PKB PDF Protection & Authenticated Downloads
+
+#### Summary
+| Field | Value |
+|---|---|
+| Issue Type | Unauthenticated Sensitive Document Download |
+| Impact | High |
+| Affected File | `server/app.ts:885`, `server/app.ts:998`, `server/app.ts:1873`, `src/lib/api.ts:297` |
+| Test Scenario | Request `/assets/aistudio/PKB_2026_362156e8.pdf`, `/assets/aistudio/PKB_2024_42edd604.pdf`, `/api/portal/pkb-periods/pkb-2026-2028/download`, and `/api/portal/pkb-periods/pkb-2024-2026/download` without credentials, then repeat `/api/portal/...` with a valid Bearer session token (and again after logout). |
+
+#### How It Was Fixed
+Both PKB PDF files were moved out of `public/assets/aistudio/` into `server/protected-assets/`. Legacy public URLs now return `401`, while `/api/portal/pkb-periods/:id/download` and `/api/portal/documents/:id/download` require a valid Bearer token (`requireAuth`), resolve files strictly inside `PROTECTED_ASSETS_DIR`, and send `X-Content-Type-Options: nosniff` + `Cache-Control: no-store`. On the client, `api.downloadProtectedFile` attaches the in-memory Bearer token and triggers a Blob download.
+
+#### Step-by-Step Trace
+| Step | What Happens in the Code | Outcome |
+|---|---|---|
+| 1 | Unauthenticated requests hit `/api/portal/pkb-periods/*/download` or `/assets/aistudio/PKB_*.pdf` | Blocked at `requireAuth` (`server/app.ts:1874`) and legacy route (`server/app.ts:998`) -> **`401 Unauthorized`** |
+| 2 | Production `vite build` bundles static assets into `dist/` | `PKB_*.pdf` absent from `dist/assets/aistudio/` |
+| 3 | Authenticated Bearer request hits `/api/portal/pkb-periods/pkb-2026-2028/download` & `pkb-2024-2026/download` | `sendProtectedFileDownload` streams `PKB_2026_362156e8.pdf` (`5,104,335` bytes, `%PDF-`) & `PKB_2024_42edd604.pdf` (`4,952,966` bytes, `%PDF-`) with **`200 OK`** |
+| 4 | Caller calls `POST /api/auth/logout`, then replays same Bearer token to download | Token rejected by `revokedTokenExpiries` check -> **`401 Unauthorized`** |
+
+#### Conclusion
+**Fix Verified** - Official PKB PDFs are inaccessible to unauthenticated visitors and immediately locked after logout, while logged-in members can download them seamlessly.
+
+---
+
+### 8. First-Run Administrator Bootstrap & One-Time Lock
+
+#### Summary
+| Field | Value |
+|---|---|
+| Issue Type | Missing Initial Credential Activation & Re-Activation Guard |
+| Impact | High |
+| Affected File | `server/app.ts:1361`, `server/app.ts:1370`, `src/components/auth/FirstEntryLoginGate.tsx`, `src/components/AuthModal.tsx` |
+| Test Scenario | Query `/api/auth/bootstrap-status` on a fresh database, test weak (< 8 chars) and strong passwords on `POST /api/auth/bootstrap-admin`, and replay `POST /api/auth/bootstrap-admin` after activation (and against the live initialized server). |
+
+#### How It Was Fixed
+Added `GET /api/auth/bootstrap-status` and rate-limited `POST /api/auth/bootstrap-admin` (`bootstrapRateLimiter`). On a fresh system with no active admin credential, only the first valid >= 8-character activation succeeds (`201`), hashes the password with salted scrypt, and issues a session token; all subsequent calls return `409 Conflict`. Both `FirstEntryLoginGate` and `AuthModal` detect `needsAdminSetup` and guide first-run setup without exposing default credentials.
+
+#### Step-by-Step Trace
+| Step | What Happens in the Code | Outcome |
+|---|---|---|
+| 1 | Fresh database checked via `GET /api/auth/bootstrap-status` | Returns `{"needsAdminSetup":true}` (`200 OK`) |
+| 2 | `POST /api/auth/bootstrap-admin` with `"short"` (5 chars) | Rejected by length guard at `server/app.ts:1384` -> **`400 Bad Request`** |
+| 3 | `POST /api/auth/bootstrap-admin` with valid >= 8-char password | Hashes password, activates admin, issues Bearer token -> **`201 Created`** |
+| 4 | Replay `POST /api/auth/bootstrap-admin` on fresh or live initialized server | `hasActiveAdminCredential(db)` evaluates true at `server/app.ts:1375` -> **`409 Conflict`** |
+
+#### Conclusion
+**Fix Verified** - New deployments activate cleanly without hardcoded passwords, weak bootstrap passwords are rejected, and re-bootstrap attempts after initialization are blocked.
+
+---
+
+### 9. WebSocket Origin Validation, Prototype Sanitization & Headers
+
+#### Summary
+| Field | Value |
+|---|---|
+| Issue Type | Cross-Site WebSocket Hijacking & Prototype Key Injection |
+| Impact | Medium |
+| Affected File | `server.ts:82`, `server/app.ts:864`, `server/app.ts:965`, `server/app.ts:971` |
+| Test Scenario | Attempt WebSocket handshakes to `ws://localhost:3000/api/ws` with `Origin: https://evil.example` vs `http://localhost:3000`, submit `__proto__` payloads to `/api/auth/login`, and inspect HTTP security/iframe headers. |
+
+#### How It Was Fixed
+`server.ts` enforces `isAllowedCorsOrigin` inside `WebSocketServer`'s `verifyClient` callback and caps concurrent clients (`100`) and per-IP sockets (`10`) with a 16 KB max payload. `stripDangerousKeys` removes `__proto__`, `prototype`, and `constructor` recursively on every JSON body and query object, while response middleware sets `Content-Security-Policy`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Permissions-Policy`, and `Cache-Control: no-store` on authenticated routes without `X-Frame-Options` so embedded preview frames remain functional.
+
+#### Step-by-Step Trace
+| Step | What Happens in the Code | Outcome |
+|---|---|---|
+| 1 | WebSocket upgrade from `Origin: https://evil.example` hits `verifyClient` (`server.ts:82`) | `isAllowedCorsOrigin` returns `false` -> **`403 Forbidden`** handshake rejection |
+| 2 | WebSocket upgrade from `Origin: http://localhost:3000` | Allowed -> connects and receives `db:hello` |
+| 3 | JSON payload containing `"__proto__": {"polluted": true}` enters `stripDangerousKeys` (`server/app.ts:966`) | Key deleted before route handlers run (`({}).polluted === undefined`) |
+| 4 | `GET /api/health` and `GET /api/auth/me` header inspection | `X-Content-Type-Options: nosniff`, `CSP`, `Cache-Control: no-store` present; `X-Powered-By` & `X-Frame-Options` omitted |
+
+#### Conclusion
+**Fix Verified** - Untrusted WebSocket origins are rejected, prototype-polluting keys are stripped at ingress, and security headers protect APIs while preserving preview iframe compatibility.

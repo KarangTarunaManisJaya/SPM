@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Mail, User } from 'lucide-react';
 import { OrgOfficer } from '../../types/spm';
-import { assetUrl } from '../../lib/assetUrl';
+import { safeImageUrl } from '../../lib/assetUrl';
 
 interface OrganizationPageProps {
   officers: OrgOfficer[];
@@ -163,12 +163,12 @@ export const OrganizationPage: React.FC<OrganizationPageProps> = ({ officers, ac
               <div>
                 <div className="flex items-start gap-4">
                   <div className="h-14 w-14 shrink-0 overflow-hidden rounded-lg border border-slate-200 bg-slate-100 flex items-center justify-center">
-                    {officer.photoUrl ? (
+                    {safeImageUrl(officer.photoUrl) ? (
                       <img
-                        src={assetUrl(officer.photoUrl)}
+                        src={safeImageUrl(officer.photoUrl)}
                         alt={officer.name}
                         referrerPolicy="no-referrer"
-                        className="h-full w-full object-cover"
+                        className="h-full w-full object-cover object-[50%_22%]"
                       />
                     ) : (
                       <User className="h-6 w-6 text-slate-400" />

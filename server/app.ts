@@ -20,6 +20,7 @@ import {
   verifyPassword,
 } from './db.js';
 import { askSpmAssistant, ChatTurn } from './geminiAssistant.js';
+import { ensureAnnualBipartitCycle, getCurrentJakartaYear, todayJakartaIso } from './bipartitHistory.js';
 import { computeKtaCertificateCode, parseKtaQrPayload } from '../src/lib/ktaCert.js';
 import {
   AnnouncementCategory,
@@ -258,10 +259,11 @@ function sanitizePollForAdmin(poll: Poll): Poll {
 }
 
 function generateNextComplaintTicket(complaints: SpmDatabase['complaints']): string {
-  const year = new Date().getFullYear();
-  let maxSeq = 92;
+  const year = getCurrentJakartaYear();
+  let maxSeq = 0;
+  const yearPattern = new RegExp(`^ADV-${year}-(\\d+)$`, 'i');
   for (const c of complaints) {
-    const match = /^ADV-\d{4}-(\d+)$/i.exec(c.ticketNumber || '');
+    const match = yearPattern.exec(c.ticketNumber || '');
     if (match) {
       const n = Number(match[1]);
       if (Number.isFinite(n) && n > maxSeq) maxSeq = n;
@@ -1241,6 +1243,9 @@ export function createApiApp(): Express {
     asyncHandler(async (req: AuthedRequest, res) => {
       await syncFromTursoIfNeeded(true);
       const db = getDb();
+      if (ensureAnnualBipartitCycle(db)) {
+        await saveDb(db);
+      }
       const freshAuthUser = req.authUser
         ? db.users.find((u) => u.id === req.authUser!.id && u.status !== 'nonaktif')
         : undefined;
@@ -1260,6 +1265,18 @@ export function createApiApp(): Express {
 
       const totalMembers = visibleActiveUsers.length;
       const activeDeptCount = db.departments.filter((d) => d.active).length;
+      const bipartitYear = db.settings.bipartitActiveYear || getCurrentJakartaYear();
+      const bipartitYearlyHistory = Array.isArray(db.settings.bipartitYearlyHistory)
+        ? db.settings.bipartitYearlyHistory.map((h) => ({
+            year: h.year,
+            periodLabel: h.periodLabel,
+            totalCases: h.totalCases,
+            resolvedCases: h.resolvedCases,
+            openCases: h.openCases,
+            resolutionRatePct: h.resolutionRatePct,
+            archivedAt: h.archivedAt,
+          }))
+        : [];
 
       res.json({
         isAuthenticated,
@@ -1269,7 +1286,10 @@ export function createApiApp(): Express {
           activeDepartments: activeDeptCount,
           totalDepartments: db.departments.length,
           activeOfficers: db.officers.filter((o) => o.isCurrent).length,
-          resolvedCases: db.complaints.filter((c) => c.status === 'Selesai').length + 42,
+          resolvedCases: db.complaints.filter((c) => c.status === 'Selesai').length,
+          bipartitYear,
+          bipartitTotalCases: db.complaints.length,
+          bipartitYearlyHistory,
         },
         officers: isAuthenticated || allowed.has('struktur') ? db.officers : [],
         departments:
@@ -1333,17 +1353,35 @@ export function createApiApp(): Express {
                   const requiresMember = Boolean(period.memberOnlyDocument || linkedDoc?.memberOnly);
                   const resolvedUrl = period.attachmentUrl || linkedDoc?.attachmentUrl;
                   const resolvedName =
-                    period.attachmentName || linkedDoc?.attachmentName || (resolvedUrl ? `${linkedDoc?.title || period.periodLabel}.pdf` : undefined);
-                  if (!isAuthenticated && requiresMember) {
+                    period.attachmentName ||
+                    linkedDoc?.attachmentName ||
+                    (resolvedUrl ? `${linkedDoc?.title || period.periodLabel}.pdf` : undefined);
+                  const sortedPages = Array.isArray(period.pages)
+                    ? [...period.pages].sort((a, b) => a.pageNumber - b.pageNumber)
+                    : [];
+                  const totalPages = sortedPages.length;
+                  const GUEST_PKB_MAX_PAGES = 4;
+
+                  if (!isAuthenticated) {
+                    const guestPages = sortedPages
+                      .filter((pg, idx) => (pg.pageNumber ?? idx + 1) <= GUEST_PKB_MAX_PAGES)
+                      .slice(0, GUEST_PKB_MAX_PAGES);
                     return {
                       ...period,
-                      memberOnlyDocument: true,
+                      pages: guestPages,
+                      totalPages,
+                      guestPreviewOnly: totalPages > guestPages.length,
+                      memberOnlyDocument: requiresMember || totalPages > guestPages.length,
                       attachmentUrl: undefined,
                       attachmentName: undefined,
                     };
                   }
+
                   return {
                     ...period,
+                    pages: sortedPages,
+                    totalPages,
+                    guestPreviewOnly: false,
                     memberOnlyDocument: requiresMember,
                     ...(resolvedUrl ? { attachmentUrl: resolvedUrl } : {}),
                     ...(resolvedName ? { attachmentName: resolvedName } : {}),
@@ -1920,6 +1958,9 @@ export function createApiApp(): Express {
     asyncHandler(async (req: AuthedRequest, res) => {
       await syncFromTursoIfNeeded(true);
       const db = getDb();
+      if (ensureAnnualBipartitCycle(db)) {
+        await saveDb(db);
+      }
       const user = db.users.find((u) => u.id === req.authUser!.id && u.status === 'aktif');
       if (!user) {
         res.status(401).json({ error: 'Sesi login tidak valid atau akun belum berstatus aktif.' });
@@ -2162,6 +2203,9 @@ export function createApiApp(): Express {
     asyncHandler(async (req: AuthedRequest, res) => {
       await syncFromTursoIfNeeded(true);
       const db = getDb();
+      if (ensureAnnualBipartitCycle(db)) {
+        await saveDb(db);
+      }
       const user = req.authUser!;
       const { category, urgency, subject, chronology, departmentId } = (req.body || {}) as {
         category?: string;
@@ -2210,7 +2254,7 @@ export function createApiApp(): Express {
         urgency: safeUrgency,
         subject: cleanSubject,
         chronology: cleanChronology,
-        createdAt: todayIso(),
+        createdAt: todayJakartaIso(),
         status: 'Diajukan' as const,
       };
       db.complaints.unshift(item);
@@ -2736,7 +2780,7 @@ export function createApiApp(): Express {
           .json({ error: 'Akses ditolak. Fitur ini khusus Pengurus dan Administrator.' });
         return;
       }
-      if (reconcileActiveMemberDuesWithFinance(db, staffUser.name)) {
+      if (reconcileActiveMemberDuesWithFinance(db, staffUser.name) || ensureAnnualBipartitCycle(db)) {
         await saveDb(db);
       }
       const viewerIsOwnerAdmin = isHiddenSuperAdmin(staffUser);
@@ -4390,6 +4434,11 @@ export function createApiApp(): Express {
           return;
         }
         cmp.status = cleanStatus as SpmDatabase['complaints'][number]['status'];
+        if (cmp.status === 'Selesai') {
+          cmp.resolvedAt = cmp.resolvedAt || todayJakartaIso();
+        } else {
+          cmp.resolvedAt = undefined;
+        }
       }
       if (body.assignedOfficer !== undefined) {
         cmp.assignedOfficer =

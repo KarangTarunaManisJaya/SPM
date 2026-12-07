@@ -1,6 +1,15 @@
+const BUNDLED_SRC_IMAGES = import.meta.glob<string>('/src/assets/images/*', {
+  eager: true,
+  import: 'default',
+});
+
 export function assetUrl(path: string): string {
   if (!path) return path;
   if (/^(https?:|data:|blob:)/i.test(path)) return path;
+  const normalizedSrcKey = `/${path.replace(/^\.?\//, '').replace(/^\/+/, '')}`;
+  if (BUNDLED_SRC_IMAGES[normalizedSrcKey]) {
+    return BUNDLED_SRC_IMAGES[normalizedSrcKey];
+  }
   const base = import.meta.env.BASE_URL || '/';
   const normalizedBase = base.endsWith('/') ? base : `${base}/`;
   const cleanPath = path.replace(/^\/+/, '');
@@ -11,6 +20,9 @@ export function safeHrefUrl(raw?: string): string {
   if (typeof raw !== 'string') return '#';
   const trimmed = raw.trim();
   if (!trimmed) return '#';
+  if (trimmed.startsWith('/api/')) {
+    return trimmed.length <= 2048 ? trimmed : '#';
+  }
   if (trimmed.startsWith('/') && !trimmed.startsWith('//')) {
     return trimmed.length <= 2048 ? assetUrl(trimmed) : '#';
   }

@@ -53,6 +53,9 @@ export const FirstEntryLoginGate: React.FC<FirstEntryLoginGateProps> = ({
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [needsAdminSetup, setNeedsAdminSetup] = useState(false);
+  const [bootstrapPassword, setBootstrapPassword] = useState('');
+  const [bootstrapConfirm, setBootstrapConfirm] = useState('');
   const [registrationNotice, setRegistrationNotice] = useState<{
     name: string;
     username: string;
@@ -60,6 +63,19 @@ export const FirstEntryLoginGate: React.FC<FirstEntryLoginGateProps> = ({
     message: string;
   } | null>(null);
   const [logoError, setLogoError] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    api
+      .getBootstrapStatus()
+      .then((res) => {
+        if (active) setNeedsAdminSetup(Boolean(res.needsAdminSetup));
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     setLogoError(false);
@@ -94,6 +110,28 @@ export const FirstEntryLoginGate: React.FC<FirstEntryLoginGateProps> = ({
     setError('');
     setRegistrationNotice(null);
 
+    if (needsAdminSetup) {
+      if (bootstrapPassword.length < 8 || bootstrapPassword.length > 128) {
+        setError('Kata sandi administrator harus terdiri dari 8 hingga 128 karakter.');
+        return;
+      }
+      if (bootstrapPassword !== bootstrapConfirm) {
+        setError('Konfirmasi kata sandi administrator tidak cocok.');
+        return;
+      }
+      setLoading(true);
+      try {
+        const res = await api.bootstrapAdmin(bootstrapPassword);
+        setStoredToken(res.token);
+        onAuthSuccess(res.user);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Gagal mengaktifkan kata sandi administrator.');
+      } finally {
+        setLoading(false);
+      }
+      return;
+    }
+
     if (mode === 'login') {
       const cleanUsername = username.trim();
       if (!cleanUsername || !password) {
@@ -116,6 +154,10 @@ export const FirstEntryLoginGate: React.FC<FirstEntryLoginGateProps> = ({
     const cleanRegUsername = regUsername.trim().toLowerCase().replace(/[^a-z0-9._-]/g, '');
     if (cleanRegUsername.length < 3) {
       setError('Username wajib diisi minimal 3 karakter (huruf, angka, titik, underscore, atau strip).');
+      return;
+    }
+    if (password.length < 8 || password.length > 128) {
+      setError('Kata sandi pendaftaran minimal 8 karakter.');
       return;
     }
 
@@ -294,51 +336,58 @@ export const FirstEntryLoginGate: React.FC<FirstEntryLoginGateProps> = ({
               <div className="flex items-start justify-between gap-4">
                 <div>
                   <h2 className="text-xl font-bold text-slate-900">
-                    {mode === 'login' ? 'Masuk ke Website SPM' : 'Registrasi Anggota Baru'}
+                    {needsAdminSetup
+                      ? 'Aktivasi Kata Sandi Administrator Awal'
+                      : mode === 'login'
+                        ? 'Masuk ke Website SPM'
+                        : 'Registrasi Anggota Baru'}
                   </h2>
                   <p className="mt-1 text-xs text-slate-500">
-                    {mode === 'login'
-                      ? 'Gunakan Username dan Kata Sandi aktif yang terdaftar pada Manajemen Anggota.'
-                      : 'Pengajuan disimpan sebagai permintaan menjadi anggota untuk ditinjau dan disetujui Pengurus SPM.'}
+                    {needsAdminSetup
+                      ? 'Sistem baru belum memiliki kata sandi Administrator aktif. Tetapkan kata sandi awal untuk mengunci dan mengelola sistem.'
+                      : mode === 'login'
+                        ? 'Gunakan Username dan Kata Sandi aktif yang terdaftar pada Manajemen Anggota.'
+                        : 'Pengajuan disimpan sebagai permintaan menjadi anggota untuk ditinjau dan disetujui Pengurus SPM.'}
                   </p>
                 </div>
               </div>
 
-              {/* Segmented Toggle */}
-              <div className="mt-5 grid grid-cols-2 rounded-lg bg-slate-100 p-1">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMode('login');
-                    setError('');
-                  }}
-                  className={`flex items-center justify-center gap-2 rounded-md py-2 text-xs font-semibold transition-colors whitespace-nowrap ${
-                    mode === 'login'
-                      ? 'bg-white text-slate-900 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  <Lock className="h-3.5 w-3.5" />
-                  Login Akun
-                </button>
-                <button
-                  type="button"
-                  disabled={!settings.registrationOpen}
-                  onClick={() => {
-                    setMode('register');
-                    setError('');
-                    setRegistrationNotice(null);
-                  }}
-                  className={`flex items-center justify-center gap-2 rounded-md py-2 text-xs font-semibold transition-colors whitespace-nowrap ${
-                    mode === 'register'
-                      ? 'bg-white text-slate-900 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  } disabled:opacity-50`}
-                >
-                  <UserPlus className="h-3.5 w-3.5" />
-                  Daftar Anggota
-                </button>
-              </div>
+              {!needsAdminSetup && (
+                <div className="mt-5 grid grid-cols-2 rounded-lg bg-slate-100 p-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMode('login');
+                      setError('');
+                    }}
+                    className={`flex items-center justify-center gap-2 rounded-md py-2 text-xs font-semibold transition-colors whitespace-nowrap ${
+                      mode === 'login'
+                        ? 'bg-white text-slate-900 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    <Lock className="h-3.5 w-3.5" />
+                    Login Akun
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!settings.registrationOpen}
+                    onClick={() => {
+                      setMode('register');
+                      setError('');
+                      setRegistrationNotice(null);
+                    }}
+                    className={`flex items-center justify-center gap-2 rounded-md py-2 text-xs font-semibold transition-colors whitespace-nowrap ${
+                      mode === 'register'
+                        ? 'bg-white text-slate-900 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    } disabled:opacity-50`}
+                  >
+                    <UserPlus className="h-3.5 w-3.5" />
+                    Daftar Anggota
+                  </button>
+                </div>
+              )}
 
               <form onSubmit={handleSubmit} className="mt-5 space-y-4">
                 {error && (
@@ -366,7 +415,61 @@ export const FirstEntryLoginGate: React.FC<FirstEntryLoginGateProps> = ({
                   </div>
                 )}
 
-                {mode === 'login' ? (
+                {needsAdminSetup ? (
+                  <>
+                    <div className="rounded-lg border border-blue-200 bg-blue-50 px-3.5 py-2.5 text-xs leading-relaxed text-blue-950">
+                      Username Administrator: <strong className="font-mono">@administrator</strong>. Buat kata sandi kuat minimal 8 karakter untuk aktivasi pertama kali.
+                    </div>
+                    <div>
+                      <label
+                        htmlFor="gate-bootstrap-pw"
+                        className="mb-1.5 block text-xs font-medium text-slate-700"
+                      >
+                        Kata Sandi Administrator Baru
+                      </label>
+                      <div className="relative">
+                        <input
+                          id="gate-bootstrap-pw"
+                          type={showPassword ? 'text' : 'password'}
+                          required
+                          minLength={8}
+                          autoComplete="new-password"
+                          value={bootstrapPassword}
+                          onChange={(e) => setBootstrapPassword(e.target.value)}
+                          placeholder="Minimal 8 karakter"
+                          className="w-full rounded-lg border border-slate-300 py-2.5 pl-3.5 pr-10 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-900 focus:outline-hidden"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowPassword(!showPassword)}
+                          aria-label={showPassword ? 'Sembunyikan kata sandi' : 'Lihat kata sandi'}
+                          className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md p-1 text-slate-400 hover:text-slate-700"
+                        >
+                          {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                        </button>
+                      </div>
+                    </div>
+                    <div>
+                      <label
+                        htmlFor="gate-bootstrap-confirm"
+                        className="mb-1.5 block text-xs font-medium text-slate-700"
+                      >
+                        Konfirmasi Kata Sandi Administrator
+                      </label>
+                      <input
+                        id="gate-bootstrap-confirm"
+                        type={showPassword ? 'text' : 'password'}
+                        required
+                        minLength={8}
+                        autoComplete="new-password"
+                        value={bootstrapConfirm}
+                        onChange={(e) => setBootstrapConfirm(e.target.value)}
+                        placeholder="Ulangi kata sandi administrator"
+                        className="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-900 focus:outline-hidden"
+                      />
+                    </div>
+                  </>
+                ) : mode === 'login' ? (
                   <>
                     <div>
                       <label
@@ -550,10 +653,11 @@ export const FirstEntryLoginGate: React.FC<FirstEntryLoginGateProps> = ({
                         <input
                           type={showPassword ? 'text' : 'password'}
                           required
+                          minLength={8}
                           autoComplete="new-password"
                           value={password}
                           onChange={(e) => setPassword(e.target.value)}
-                          placeholder="Minimal 6 karakter"
+                          placeholder="Minimal 8 karakter"
                           className="w-full rounded-lg border border-slate-300 py-2 pl-3 pr-10 text-sm focus:border-blue-900 focus:outline-hidden"
                         />
                         <button
@@ -579,12 +683,16 @@ export const FirstEntryLoginGate: React.FC<FirstEntryLoginGateProps> = ({
                   className="flex w-full items-center justify-center gap-2 rounded-lg bg-blue-900 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-blue-950 disabled:opacity-60 whitespace-nowrap"
                 >
                   {loading
-                    ? mode === 'login'
-                      ? 'Memverifikasi...'
-                      : 'Mengirim Permintaan...'
-                    : mode === 'login'
-                      ? 'Masuk dengan Akun'
-                      : 'Kirim Permintaan Daftar Anggota'}
+                    ? needsAdminSetup
+                      ? 'Mengaktifkan Administrator...'
+                      : mode === 'login'
+                        ? 'Memverifikasi...'
+                        : 'Mengirim Permintaan...'
+                    : needsAdminSetup
+                      ? 'Aktifkan Akun Administrator'
+                      : mode === 'login'
+                        ? 'Masuk dengan Akun'
+                        : 'Kirim Permintaan Daftar Anggota'}
                   <ArrowRight className="h-4 w-4" />
                 </button>
               </form>

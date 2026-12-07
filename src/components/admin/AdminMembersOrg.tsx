@@ -973,8 +973,8 @@ export const AdminMembersOrg: React.FC<AdminMembersOrgProps> = ({
       return;
     }
     const trimmedPassword = uPassword.trim();
-    if (trimmedPassword && trimmedPassword.length < 6) {
-      setErrorMsg('Kata sandi awal minimal harus 6 karakter.');
+    if (trimmedPassword && trimmedPassword.length < 8) {
+      setErrorMsg('Kata sandi awal minimal harus 8 karakter.');
       return;
     }
 
@@ -1004,6 +1004,7 @@ export const AdminMembersOrg: React.FC<AdminMembersOrgProps> = ({
 
       const autoSummary = [
         res.user.username ? `username @${res.user.username}` : '',
+        res.generatedPassword ? `sandi sementara: ${res.generatedPassword}` : '',
         res.createdDues ? 'iuran bulan berjalan dicatat' : '',
         res.createdNotification ? 'notifikasi selamat datang dikirim' : '',
         res.createdOfficer ? 'ditambahkan ke struktur pengurus' : '',
@@ -1033,8 +1034,8 @@ export const AdminMembersOrg: React.FC<AdminMembersOrgProps> = ({
       setErrorMsg('Username login wajib diisi minimal 3 karakter agar anggota dapat masuk program.');
       return;
     }
-    if (editNewPassword.trim() && editNewPassword.trim().length < 6) {
-      setErrorMsg('Kata sandi baru minimal harus 6 karakter.');
+    if (editNewPassword.trim() && editNewPassword.trim().length < 8) {
+      setErrorMsg('Kata sandi baru minimal harus 8 karakter.');
       return;
     }
     setBusy(true);
@@ -3052,7 +3053,7 @@ export const AdminMembersOrg: React.FC<AdminMembersOrgProps> = ({
                     type={uShowPassword ? 'text' : 'password'}
                     value={uPassword}
                     onChange={(e) => setUPassword(e.target.value)}
-                    placeholder="Kosong = anggota123 (min 6)"
+                    placeholder="Kosong = dibuat acak otomatis (min. 8)"
                     className="w-full rounded-lg border border-slate-300 py-2 pl-3 pr-9 font-mono text-sm focus:border-blue-900 focus:outline-hidden"
                   />
                   <button
@@ -4192,7 +4193,7 @@ export const AdminMembersOrg: React.FC<AdminMembersOrgProps> = ({
                     type="password"
                     value={editNewPassword}
                     onChange={(e) => setEditNewPassword(e.target.value)}
-                    placeholder="Kosongkan jika tidak ingin mengubah kata sandi (min. 6 karakter)"
+                    placeholder="Kosongkan jika tidak ingin mengubah kata sandi (min. 8 karakter)"
                     className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
                   />
                 </div>

@@ -12,7 +12,7 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import { AdminOverviewResponse, api } from '../../lib/api';
+import { AdminOverviewResponse, api, isProtectedDownloadUrl } from '../../lib/api';
 import { safeHrefUrl } from '../../lib/assetUrl';
 import {
   PkbClause,
@@ -774,18 +774,40 @@ export const AdminPkbPeriodsPanel: React.FC<AdminPkbPeriodsPanelProps> = ({ data
                     )}
                   </div>
 
-                  {safeUrl !== '#' && (
-                    <a
-                      href={safeUrl}
-                      download={period.attachmentName || `PKB-${period.periodLabel}.txt`}
-                      target={/^https?:\/\//i.test(safeUrl) ? '_blank' : undefined}
-                      rel={/^https?:\/\//i.test(safeUrl) ? 'noopener noreferrer' : undefined}
-                      className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
-                    >
-                      <Download className="h-3 w-3" />
-                      Lampiran
-                    </a>
-                  )}
+                  {safeUrl !== '#' &&
+                    (isProtectedDownloadUrl(period.attachmentUrl) ? (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          setErrorMsg('');
+                          try {
+                            await api.downloadProtectedFile(
+                              period.attachmentUrl!,
+                              period.attachmentName || `PKB-${period.periodLabel}.pdf`
+                            );
+                          } catch (err) {
+                            setErrorMsg(
+                              err instanceof Error ? err.message : 'Gagal mengunduh lampiran PKB.'
+                            );
+                          }
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
+                      >
+                        <Download className="h-3 w-3" />
+                        Lampiran
+                      </button>
+                    ) : (
+                      <a
+                        href={safeUrl}
+                        download={period.attachmentName || `PKB-${period.periodLabel}.txt`}
+                        target={/^https?:\/\//i.test(safeUrl) ? '_blank' : undefined}
+                        rel={/^https?:\/\//i.test(safeUrl) ? 'noopener noreferrer' : undefined}
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
+                      >
+                        <Download className="h-3 w-3" />
+                        Lampiran
+                      </a>
+                    ))}
                 </div>
 
                 <p className="text-xs leading-relaxed text-slate-600">{period.summary}</p>
