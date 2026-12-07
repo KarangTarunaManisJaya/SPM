@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { getJakartaNowParts } from '../../lib/jakartaTime';
 import {
   LayoutDashboard,
   Users,
@@ -238,7 +239,7 @@ function buildMemberGrowthSeries(
   };
 
   if (range === 'all') {
-    const currentYear = now.getFullYear();
+    const currentYear = getJakartaNowParts().year;
     const parsedYears = activeUsers
       .map((u) => Number(u.joinDate?.slice(0, 4)))
       .filter((y) => Number.isFinite(y) && y >= 2000 && y <= currentYear);
@@ -268,12 +269,13 @@ function buildMemberGrowthSeries(
     return applyCumulativeTargets(result);
   }
 
-  // Build 24-month window strictly from real active member joinDate values
+  // Build 24-month window strictly from real active member joinDate values (Asia/Jakarta)
+  const jakartaNow = getJakartaNowParts(now);
   const buckets: { key: string; bulan: string }[] = [];
   for (let offset = 23; offset >= 0; offset--) {
-    const d = new Date(now.getFullYear(), now.getMonth() - offset, 1);
-    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-    const bulan = `${INDONESIAN_MONTHS[d.getMonth()]} ${d.getFullYear()}`;
+    const d = new Date(Date.UTC(jakartaNow.year, jakartaNow.month - 1 - offset, 1));
+    const key = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+    const bulan = `${INDONESIAN_MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
     buckets.push({ key, bulan });
   }
 
@@ -332,9 +334,9 @@ function buildMemberGrowthSeries(
 
     let prevProjTotal = lastActual.totalAnggota ?? 0;
     for (let step = 1; step <= 3; step++) {
-      const futureDate = new Date(now.getFullYear(), now.getMonth() + step, 1);
-      const periodKey = `${futureDate.getFullYear()}-${String(futureDate.getMonth() + 1).padStart(2, '0')}`;
-      const bulan = `${INDONESIAN_MONTHS[futureDate.getMonth()]} ${futureDate.getFullYear()}`;
+      const futureDate = new Date(Date.UTC(jakartaNow.year, jakartaNow.month - 1 + step, 1));
+      const periodKey = `${futureDate.getUTCFullYear()}-${String(futureDate.getUTCMonth() + 1).padStart(2, '0')}`;
+      const bulan = `${INDONESIAN_MONTHS[futureDate.getUTCMonth()]} ${futureDate.getUTCFullYear()}`;
       const x = lastIdx + step;
       const rawProjTotal = Math.round(totalReg.intercept + totalReg.slope * x);
       const projTotal = totalReg.slope >= 0 ? Math.max(prevProjTotal, rawProjTotal) : Math.max(0, rawProjTotal);
@@ -410,21 +412,28 @@ function computeTopDepartmentsForPeriod(
     .filter((item) => item.newMembers > 0);
 
   if (allocations.length === 0) {
-    // Fallback jika anggota belum memiliki tanggal bergabung yang cocok dengan format YYYY-MM
+    // Fallback proporsional jika anggota belum memiliki tanggal bergabung yang cocok dengan periodKey
+    const totalActiveInDepts = Array.from(deptTotalById.values()).reduce((sum, cnt) => sum + cnt, 0);
+    if (totalActiveInDepts <= 0) return [];
     return activeDepts
-      .map((dept) => ({
-        department: dept,
-        newMembers: deptTotalById.get(dept.id) || 0,
-        liveJoinedCount: deptTotalById.get(dept.id) || 0,
-        sharePct:
-          newMembersInPeriod > 0
-            ? ((deptTotalById.get(dept.id) || 0) / newMembersInPeriod) * 100
-            : 0,
-      }))
-      .filter((item) => item.newMembers > 0)
-      .sort((a, b) => b.newMembers - a.newMembers)
+      .map((dept) => {
+        const deptCount = deptTotalById.get(dept.id) || 0;
+        const sharePct = Math.min(100, (deptCount / totalActiveInDepts) * 100);
+        const estimatedNew = Math.max(0, Math.round((deptCount / totalActiveInDepts) * newMembersInPeriod));
+        return {
+          department: dept,
+          newMembers: estimatedNew,
+          liveJoinedCount: 0,
+          sharePct,
+        };
+      })
+      .filter((item) => item.sharePct > 0)
+      .sort((a, b) => b.sharePct - a.sharePct)
       .slice(0, 5);
   }
+
+  const totalAllocated = allocations.reduce((sum, item) => sum + item.newMembers, 0);
+  const shareDenominator = Math.max(newMembersInPeriod, totalAllocated);
 
   return allocations
     .sort((a, b) => {
@@ -436,7 +445,7 @@ function computeTopDepartmentsForPeriod(
       department: item.department,
       newMembers: item.newMembers,
       liveJoinedCount: item.liveJoinedCount,
-      sharePct: newMembersInPeriod > 0 ? (item.newMembers / newMembersInPeriod) * 100 : 0,
+      sharePct: shareDenominator > 0 ? Math.min(100, (item.newMembers / shareDenominator) * 100) : 0,
     }));
 }
 
@@ -684,7 +693,7 @@ export const AdminSidebarApp: React.FC<AdminSidebarAppProps> = ({
       a.click();
       a.remove();
       URL.revokeObjectURL(url);
-      await loadData();
+      await loadData(true);
     } catch (err) {
       setCsvError(err instanceof Error ? err.message : 'Gagal mengunduh laporan CSV.');
     }

@@ -32,6 +32,7 @@ const COMPLAINT_CATEGORIES: Complaint['category'][] = [
 
 export function getJakartaNowParts(date: Date = new Date()): {
   year: number;
+  month: number;
   isoDate: string;
   isoDateTime: string;
 } {
@@ -58,6 +59,7 @@ export function getJakartaNowParts(date: Date = new Date()): {
   const ss = map.second || '00';
   return {
     year: Number(y) || date.getUTCFullYear(),
+    month: Number(m) || 1,
     isoDate: `${y}-${m}-${d}`,
     isoDateTime: `${y}-${m}-${d} ${hh}:${mm}:${ss}`,
   };

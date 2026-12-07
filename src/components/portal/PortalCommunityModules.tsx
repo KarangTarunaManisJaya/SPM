@@ -22,6 +22,7 @@ import { api, isProtectedDownloadUrl, PortalWorkspaceResponse } from '../../lib/
 import { safeHrefUrl } from '../../lib/assetUrl';
 import { UnionDocument } from '../../types/spm';
 import { buildGoogleCalendarUrl, downloadIcsFile } from '../../lib/calendarExport';
+import { todayJakartaIso } from '../../lib/jakartaTime';
 
 interface PortalCommunityModulesProps {
   activeTab: 'voting' | 'forum' | 'kegiatan' | 'dokumen' | 'iuran' | 'notifikasi';
@@ -186,7 +187,7 @@ export const PortalCommunityModules: React.FC<PortalCommunityModulesProps> = ({
   };
 
   if (activeTab === 'voting') {
-    const todayIso = new Date().toISOString().slice(0, 10);
+    const todayIso = todayJakartaIso();
 
     return (
       <div className="space-y-6">
@@ -711,10 +712,14 @@ export const PortalCommunityModules: React.FC<PortalCommunityModulesProps> = ({
 
         <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
           {workspace.events.map((ev) => {
+            const todayJakarta = todayJakartaIso();
             const registered = ev.registeredUserIds.includes(workspace.user.id);
             const total = ev.registeredUserIds.length + ev.registeredGuests.length;
             const isClosed = ev.status === 'selesai';
-            const isFull = total >= ev.quota;
+            const isFull = ev.status === 'penuh' || total >= ev.quota;
+            const isDeadlinePassed = Boolean(
+              ev.registrationDeadline && ev.registrationDeadline < todayJakarta
+            );
             return (
               <div key={ev.id} className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-6">
                 <div>
@@ -757,15 +762,17 @@ export const PortalCommunityModules: React.FC<PortalCommunityModulesProps> = ({
                     ) : (
                       <button
                         type="button"
-                        disabled={busy || isFull || isClosed}
+                        disabled={busy || isFull || isClosed || isDeadlinePassed}
                         onClick={() => handleEventRegister(ev.id)}
                         className="rounded-lg bg-blue-900 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-950 disabled:bg-slate-300"
                       >
                         {isClosed
                           ? 'Kegiatan Selesai'
-                          : isFull
-                            ? 'Kuota Penuh'
-                            : 'Daftar Sekarang'}
+                          : isDeadlinePassed
+                            ? 'Pendaftaran Ditutup'
+                            : isFull
+                              ? 'Kuota Penuh'
+                              : 'Daftar Sekarang'}
                       </button>
                     )}
                   </div>

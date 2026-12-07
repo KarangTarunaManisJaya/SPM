@@ -3,6 +3,7 @@ import QRCode from 'qrcode';
 import { PublicUser, SystemSettings } from '../types/spm';
 import { buildKtaQrPayload, computeKtaCertificateCode } from './ktaCert';
 import { resolveBrandLogoUrl } from './brandLogo';
+import { formatJakartaTimestampWib } from './jakartaTime';
 
 export { computeKtaCertificateCode };
 
@@ -320,7 +321,7 @@ export async function downloadCertifiedKtaPdf(params: {
   doc.setTextColor(30, 58, 138);
   doc.text(`Kode Sertifikat: ${certCode}`, cardX + 7, backY + 75);
 
-  const printedAt = new Date().toISOString().replace('T', ' ').slice(0, 16) + ' UTC';
+  const printedAt = formatJakartaTimestampWib();
   doc.setFont('courier', 'normal');
   doc.setFontSize(7);
   doc.setTextColor(100, 116, 139);

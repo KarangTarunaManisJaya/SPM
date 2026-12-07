@@ -28,6 +28,7 @@ import {
   Wand2,
   X,
 } from 'lucide-react';
+import { currentJakartaYear, getJakartaNowParts, todayJakartaIso } from '../../lib/jakartaTime';
 import { AdminOverviewResponse, api } from '../../lib/api';
 import { safeImageUrl } from '../../lib/assetUrl';
 import { Department, DuesRecord, LoginLog, OrgOfficer, PublicUser, UserRole } from '../../types/spm';
@@ -219,7 +220,7 @@ const DIVISION_SUGGESTIONS = [
 ];
 
 function getTodayIsoDate(): string {
-  return new Date().toISOString().slice(0, 10);
+  return todayJakartaIso();
 }
 
 const INDONESIAN_MONTHS = [
@@ -238,8 +239,8 @@ const INDONESIAN_MONTHS = [
 ];
 
 function getCurrentIndonesianPeriod(): string {
-  const now = new Date();
-  return `${INDONESIAN_MONTHS[now.getMonth()]} ${now.getFullYear()}`;
+  const { month, year } = getJakartaNowParts();
+  return `${INDONESIAN_MONTHS[month - 1] || INDONESIAN_MONTHS[0]} ${year}`;
 }
 
 function csvEscapeCell(value: unknown): string {
@@ -310,7 +311,7 @@ function buildUniqueEmailFromName(fullName: string, users: PublicUser[]): string
 }
 
 function buildUniqueNik(users: PublicUser[]): string {
-  const yearPrefix = String(new Date().getFullYear()).slice(-2);
+  const yearPrefix = String(currentJakartaYear()).slice(-2);
   let seq = users.length + 101;
   let candidate = `FRM-${yearPrefix}${String(seq).padStart(4, '0')}`;
   while (users.some((u) => (u.nik || '').toLowerCase() === candidate.toLowerCase())) {
@@ -1682,7 +1683,9 @@ export const AdminMembersOrg: React.FC<AdminMembersOrgProps> = ({
                     onChange={(e) => {
                       const val = Number(e.target.value);
                       setOOrderTouched(true);
-                      setOOrderIndex(Number.isFinite(val) ? val : 1);
+                      setOOrderIndex(
+                        Number.isFinite(val) ? Math.max(1, Math.min(999, Math.round(val))) : 1
+                      );
                     }}
                     className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-mono focus:border-blue-900 focus:outline-hidden"
                   />

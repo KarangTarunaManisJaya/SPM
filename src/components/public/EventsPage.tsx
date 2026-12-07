@@ -3,6 +3,7 @@ import { Calendar as CalendarIcon, ChevronLeft, ChevronRight, List, MapPin, User
 import { EventCategory, PublicUser, UnionEvent } from '../../types/spm';
 import { api } from '../../lib/api';
 import { buildGoogleCalendarUrl, downloadIcsFile } from '../../lib/calendarExport';
+import { currentJakartaYearMonth, todayJakartaIso } from '../../lib/jakartaTime';
 
 interface EventsPageProps {
   events: UnionEvent[];
@@ -36,16 +37,28 @@ const ID_MONTHS = [
   'Desember',
 ];
 
+function parseYearMonth(ym: string): [number, number] {
+  const match = /^(\d{4})-(\d{2})$/.exec((ym || '').trim());
+  if (match) {
+    const y = Number(match[1]);
+    const m = Number(match[2]);
+    if (y >= 1970 && y <= 2200 && m >= 1 && m <= 12) {
+      return [y, m];
+    }
+  }
+  const [fallbackY, fallbackM] = currentJakartaYearMonth().split('-').map(Number);
+  return [fallbackY || 2026, fallbackM || 1];
+}
+
 function shiftCalMonth(ym: string, delta: number): string {
-  const [yStr, mStr] = ym.split('-');
-  const d = new Date(Number(yStr), Number(mStr) - 1 + delta, 1);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+  const [y, m] = parseYearMonth(ym);
+  const d = new Date(Date.UTC(y, m - 1 + delta, 1));
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
 }
 
 function formatCalMonthLabel(ym: string): string {
-  const [yStr, mStr] = ym.split('-');
-  const mIdx = Number(mStr) - 1;
-  return `${ID_MONTHS[mIdx] || mStr} ${yStr}`;
+  const [y, m] = parseYearMonth(ym);
+  return `${ID_MONTHS[m - 1] || String(m).padStart(2, '0')} ${y}`;
 }
 
 export const EventsPage: React.FC<EventsPageProps> = ({
@@ -59,8 +72,12 @@ export const EventsPage: React.FC<EventsPageProps> = ({
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
-  const defaultMonth = events[0]?.date?.slice(0, 7) || new Date().toISOString().slice(0, 7);
-  const [calMonth, setCalMonth] = useState<string>(defaultMonth);
+  const todayJakarta = todayJakartaIso();
+  const rawDefaultMonth = events[0]?.date?.slice(0, 7) || currentJakartaYearMonth();
+  const [defaultYear, defaultMonthNum] = parseYearMonth(rawDefaultMonth);
+  const [calMonth, setCalMonth] = useState<string>(
+    `${defaultYear}-${String(defaultMonthNum).padStart(2, '0')}`
+  );
 
   const filteredEvents = events.filter((e) => catFilter === 'Semua' || e.category === catFilter);
 
@@ -97,9 +114,10 @@ export const EventsPage: React.FC<EventsPageProps> = ({
     }
   };
 
-  const [calYearNum, calMonthNum] = calMonth.split('-').map(Number);
-  const daysInMonth = new Date(calYearNum, calMonthNum, 0).getDate();
-  const jsWeekday = new Date(calYearNum, calMonthNum - 1, 1).getDay(); // 0=Sun..6=Sat
+  const [calYearNum, calMonthNum] = parseYearMonth(calMonth);
+  const normalizedCalMonth = `${calYearNum}-${String(calMonthNum).padStart(2, '0')}`;
+  const daysInMonth = new Date(Date.UTC(calYearNum, calMonthNum, 0)).getUTCDate();
+  const jsWeekday = new Date(Date.UTC(calYearNum, calMonthNum - 1, 1)).getUTCDay(); // 0=Sun..6=Sat
   const startDayOffset = (jsWeekday + 6) % 7; // Convert to Monday=0..Sunday=6
 
   return (
@@ -192,8 +210,11 @@ export const EventsPage: React.FC<EventsPageProps> = ({
           {filteredEvents.map((evt) => {
             const count = evt.registeredUserIds.length + evt.registeredGuests.length;
             const isRegistered = currentUser ? evt.registeredUserIds.includes(currentUser.id) : false;
-            const isFull = count >= evt.quota;
+            const isFull = evt.status === 'penuh' || count >= evt.quota;
             const isClosed = evt.status === 'selesai';
+            const isDeadlinePassed = Boolean(
+              evt.registrationDeadline && evt.registrationDeadline < todayJakarta
+            );
 
             return (
               <div
@@ -271,17 +292,19 @@ export const EventsPage: React.FC<EventsPageProps> = ({
                   ) : (
                     <button
                       type="button"
-                      disabled={isFull || isClosed || submitting}
+                      disabled={isFull || isClosed || isDeadlinePassed || submitting}
                       onClick={() => (currentUser ? handleMemberRegister(evt) : onOpenAuth())}
                       className="rounded-lg bg-blue-900 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-blue-950 disabled:bg-slate-300"
                     >
                       {isClosed
                         ? 'Kegiatan Selesai'
-                        : isFull
-                          ? 'Kuota Penuh'
-                          : currentUser
-                            ? 'Daftar Peserta'
-                            : 'Login untuk Mendaftar'}
+                        : isDeadlinePassed
+                          ? 'Pendaftaran Ditutup'
+                          : isFull
+                            ? 'Kuota Penuh'
+                            : currentUser
+                              ? 'Daftar Peserta'
+                              : 'Login untuk Mendaftar'}
                     </button>
                   )}
                 </div>
@@ -293,7 +316,7 @@ export const EventsPage: React.FC<EventsPageProps> = ({
         <div className="rounded-xl border border-slate-200 bg-white p-6">
           <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
             <h2 className="text-lg font-bold text-slate-900">
-              Kalender Kegiatan · {formatCalMonthLabel(calMonth)}
+              Kalender Kegiatan · {formatCalMonthLabel(normalizedCalMonth)}
             </h2>
             <div className="flex items-center gap-2">
               <button
@@ -333,7 +356,7 @@ export const EventsPage: React.FC<EventsPageProps> = ({
             ))}
             {Array.from({ length: daysInMonth }).map((_, idx) => {
               const day = idx + 1;
-              const dateStr = `${calMonth}-${String(day).padStart(2, '0')}`;
+              const dateStr = `${normalizedCalMonth}-${String(day).padStart(2, '0')}`;
               const dayEvents = filteredEvents.filter((e) => e.date === dateStr);
 
               return (
@@ -348,8 +371,11 @@ export const EventsPage: React.FC<EventsPageProps> = ({
                     {dayEvents.map((ev) => {
                       const count = ev.registeredUserIds.length + ev.registeredGuests.length;
                       const isRegistered = currentUser ? ev.registeredUserIds.includes(currentUser.id) : false;
-                      const isFull = count >= ev.quota;
+                      const isFull = ev.status === 'penuh' || count >= ev.quota;
                       const isClosed = ev.status === 'selesai';
+                      const isDeadlinePassed = Boolean(
+                        ev.registrationDeadline && ev.registrationDeadline < todayJakarta
+                      );
                       return (
                         <button
                           key={ev.id}
@@ -374,6 +400,13 @@ export const EventsPage: React.FC<EventsPageProps> = ({
                               });
                               return;
                             }
+                            if (isDeadlinePassed) {
+                              setFeedback({
+                                type: 'err',
+                                text: `Batas waktu pendaftaran untuk agenda "${ev.title}" sudah berakhir.`,
+                              });
+                              return;
+                            }
                             if (isFull) {
                               setFeedback({
                                 type: 'err',
@@ -386,11 +419,11 @@ export const EventsPage: React.FC<EventsPageProps> = ({
                           className={`block w-full truncate rounded px-1.5 py-1 text-left text-[11px] font-medium text-white ${
                             isRegistered
                               ? 'bg-emerald-700 hover:bg-emerald-800'
-                              : isFull || isClosed
+                              : isFull || isClosed || isDeadlinePassed
                                 ? 'bg-slate-500 hover:bg-slate-600'
                                 : 'bg-blue-900 hover:bg-blue-950'
                           }`}
-                          title={`${ev.title} (${ev.time})${isRegistered ? ' · Terdaftar' : isClosed ? ' · Ditutup' : isFull ? ' · Penuh' : ''}`}
+                          title={`${ev.title} (${ev.time})${isRegistered ? ' · Terdaftar' : isClosed ? ' · Ditutup' : isDeadlinePassed ? ' · Batas Daftar Lewat' : isFull ? ' · Penuh' : ''}`}
                         >
                           {isRegistered ? `✓ ${ev.title}` : ev.title}
                         </button>

@@ -13,6 +13,7 @@ import {
 import { Department, PublicPageKey, PublicUser, SystemSettings } from '../../types/spm';
 import { api, setStoredToken } from '../../lib/api';
 import { resolveBrandLogoUrl } from '../../lib/brandLogo';
+import { currentJakartaYear } from '../../lib/jakartaTime';
 
 interface FirstEntryLoginGateProps {
   settings: SystemSettings;
@@ -720,7 +721,7 @@ export const FirstEntryLoginGate: React.FC<FirstEntryLoginGateProps> = ({
       {/* Quiet Footer */}
       <footer className="border-t border-slate-200 bg-white">
         <div className="mx-auto flex max-w-6xl flex-col items-start justify-between gap-2 px-6 py-4 text-xs text-slate-500 sm:flex-row sm:items-center">
-          <p>© {new Date().getFullYear()} {settings.organizationName}</p>
+          <p>© {currentJakartaYear()} {settings.organizationName}</p>
           <p>Akses Tamu dibatasi sesuai kebijakan Administrator SPM Farmasi</p>
         </div>
       </footer>

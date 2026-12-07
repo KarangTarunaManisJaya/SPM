@@ -20,7 +20,12 @@ import {
   verifyPassword,
 } from './db.js';
 import { askSpmAssistant, ChatTurn } from './geminiAssistant.js';
-import { ensureAnnualBipartitCycle, getCurrentJakartaYear, todayJakartaIso } from './bipartitHistory.js';
+import {
+  ensureAnnualBipartitCycle,
+  getCurrentJakartaYear,
+  getJakartaNowParts,
+  todayJakartaIso,
+} from './bipartitHistory.js';
 import { computeKtaCertificateCode, parseKtaQrPayload } from '../src/lib/ktaCert.js';
 import {
   AnnouncementCategory,
@@ -92,8 +97,8 @@ const INDONESIAN_MONTHS = [
 ];
 
 function currentDuesPeriod(): string {
-  const now = new Date();
-  return `${INDONESIAN_MONTHS[now.getMonth()]} ${now.getFullYear()}`;
+  const { month, year } = getJakartaNowParts();
+  return `${INDONESIAN_MONTHS[month - 1] || INDONESIAN_MONTHS[0]} ${year}`;
 }
 
 function syncDuesRecordWithFinance(
@@ -418,6 +423,21 @@ function findMediaAssetUsages(db: SpmDatabase, url: string): string[] {
       usages.push(`Berita: ${n.title}`);
     }
   }
+  for (const doc of db.documents || []) {
+    if (doc.attachmentUrl === url) {
+      usages.push(`Dokumen: ${doc.title}`);
+    }
+  }
+  for (const pkb of db.pkbPeriods || []) {
+    if (pkb.attachmentUrl === url) {
+      usages.push(`Periode PKB: ${pkb.periodLabel}`);
+    }
+  }
+  for (const ann of db.announcements || []) {
+    if (ann.attachmentUrl === url) {
+      usages.push(`Pengumuman: ${ann.title}`);
+    }
+  }
   for (const o of db.officers) {
     if (o.photoUrl === url) {
       usages.push(`Pengurus: ${o.name}`);
@@ -519,6 +539,7 @@ function registerMediaFromArticle(
 interface AuthedRequest extends Request {
   authUser?: UserAccount;
   authTokenJti?: string;
+  authTokenVersion?: number;
 }
 
 const revokedTokenExpiries = new Map<string, number>();
@@ -740,10 +761,42 @@ function optionalAuth(req: AuthedRequest, _res: Response, next: NextFunction): v
       if (user && (user.tokenVersion || 1) === decoded.tv) {
         req.authUser = user;
         req.authTokenJti = decoded.jti;
+        req.authTokenVersion = decoded.tv;
       }
       next();
     })
     .catch(next);
+}
+
+function resolveFreshAuthUser(
+  req: AuthedRequest,
+  res: Response,
+  db: SpmDatabase,
+  requiredRole?: 'staff' | 'admin'
+): UserAccount | null {
+  const authId = req.authUser?.id;
+  if (!authId) {
+    res
+      .status(401)
+      .json({ error: 'Sesi login tidak valid atau telah berakhir. Silakan masuk kembali.' });
+    return null;
+  }
+  const fresh = db.users.find((u) => u.id === authId && u.status === 'aktif');
+  const tokenTv = req.authTokenVersion ?? 1;
+  if (!fresh || (fresh.tokenVersion || 1) !== tokenTv) {
+    res.status(401).json({ error: 'Sesi login tidak valid atau akun belum berstatus aktif.' });
+    return null;
+  }
+  if (requiredRole === 'admin' && fresh.role !== 'admin') {
+    res.status(403).json({ error: 'Akses ditolak. Fitur ini khusus Administrator.' });
+    return null;
+  }
+  if (requiredRole === 'staff' && fresh.role !== 'pengurus' && fresh.role !== 'admin') {
+    res.status(403).json({ error: 'Akses ditolak. Fitur ini khusus Pengurus dan Administrator.' });
+    return null;
+  }
+  req.authUser = fresh;
+  return fresh;
 }
 
 function requireAuth(req: AuthedRequest, res: Response, next: NextFunction): void {
@@ -1768,11 +1821,8 @@ export function createApiApp(): Express {
     asyncHandler(async (req: AuthedRequest, res) => {
       await syncFromTursoIfNeeded(true);
       const db = getDb();
-      const user = db.users.find((u) => u.id === req.authUser!.id && u.status === 'aktif');
-      if (!user) {
-        res.status(401).json({ error: 'Sesi login tidak valid atau akun belum berstatus aktif.' });
-        return;
-      }
+      const user = resolveFreshAuthUser(req, res, db);
+      if (!user) return;
       res.json({ user: toPublicUser(user) });
     })
   );
@@ -1786,6 +1836,8 @@ export function createApiApp(): Express {
     asyncHandler(async (req: AuthedRequest, res) => {
       await syncFromTursoIfNeeded(true);
       const db = getDb();
+      const user = resolveFreshAuthUser(req, res, db);
+      if (!user) return;
       const evt = db.events.find((e) => e.id === req.params.id);
       if (!evt) {
         res.status(404).json({ error: 'Agenda kegiatan tidak ditemukan.' });
@@ -1794,6 +1846,14 @@ export function createApiApp(): Express {
 
       if (evt.status === 'selesai') {
         res.status(400).json({ error: 'Pendaftaran untuk kegiatan ini sudah ditutup.' });
+        return;
+      }
+      if (
+        evt.registrationDeadline &&
+        /^\d{4}-\d{2}-\d{2}$/.test(evt.registrationDeadline) &&
+        evt.registrationDeadline < todayJakartaIso()
+      ) {
+        res.status(400).json({ error: 'Batas waktu pendaftaran untuk kegiatan ini sudah berakhir.' });
         return;
       }
       if (evt.status === 'penuh') {
@@ -1807,7 +1867,6 @@ export function createApiApp(): Express {
         return;
       }
 
-      const user = req.authUser!;
       if (evt.registeredUserIds.includes(user.id)) {
         res.status(409).json({ error: 'Anda sudah terdaftar pada kegiatan ini.' });
         return;
@@ -1835,6 +1894,8 @@ export function createApiApp(): Express {
     asyncHandler(async (req: AuthedRequest, res) => {
       await syncFromTursoIfNeeded(true);
       const db = getDb();
+      const user = resolveFreshAuthUser(req, res, db);
+      if (!user) return;
       const evt = db.events.find((e) => e.id === req.params.id);
       if (!evt) {
         res.status(404).json({ error: 'Agenda kegiatan tidak ditemukan.' });
@@ -1844,7 +1905,6 @@ export function createApiApp(): Express {
         res.status(400).json({ error: 'Kegiatan sudah selesai, pendaftaran tidak dapat dibatalkan.' });
         return;
       }
-      const user = req.authUser!;
       const idx = evt.registeredUserIds.indexOf(user.id);
       if (idx === -1) {
         res.status(404).json({ error: 'Anda belum terdaftar pada kegiatan ini.' });
@@ -1913,6 +1973,8 @@ export function createApiApp(): Express {
     asyncHandler(async (req: AuthedRequest, res) => {
       await syncFromTursoIfNeeded(true);
       const db = getDb();
+      const user = resolveFreshAuthUser(req, res, db);
+      if (!user) return;
       const period = (db.pkbPeriods || []).find((p) => p.id === req.params.id);
       if (!period) {
         res.status(404).json({ error: 'Dokumen periode PKB tidak ditemukan.' });
@@ -1939,8 +2001,10 @@ export function createApiApp(): Express {
     asyncHandler(async (req: AuthedRequest, res) => {
       await syncFromTursoIfNeeded(true);
       const db = getDb();
+      const user = resolveFreshAuthUser(req, res, db);
+      if (!user) return;
       const doc = db.documents.find((d) => d.id === req.params.id);
-      if (!doc || (doc.status === 'Draf' && req.authUser!.role !== 'pengurus' && req.authUser!.role !== 'admin')) {
+      if (!doc || (doc.status === 'Draf' && user.role !== 'pengurus' && user.role !== 'admin')) {
         res.status(404).json({ error: 'Dokumen tidak ditemukan.' });
         return;
       }
@@ -1961,11 +2025,8 @@ export function createApiApp(): Express {
       if (ensureAnnualBipartitCycle(db)) {
         await saveDb(db);
       }
-      const user = db.users.find((u) => u.id === req.authUser!.id && u.status === 'aktif');
-      if (!user) {
-        res.status(401).json({ error: 'Sesi login tidak valid atau akun belum berstatus aktif.' });
-        return;
-      }
+      const user = resolveFreshAuthUser(req, res, db);
+      if (!user) return;
       const isStaff = user.role === 'pengurus' || user.role === 'admin';
       const departmentAspirations = db.aspirations.map((a) =>
         a.isAnonymous && !isStaff && a.userId !== user.id
@@ -2003,11 +2064,8 @@ export function createApiApp(): Express {
     asyncHandler(async (req: AuthedRequest, res) => {
       await syncFromTursoIfNeeded(true);
       const db = getDb();
-      const user = db.users.find((u) => u.id === req.authUser!.id);
-      if (!user) {
-        res.status(404).json({ error: 'Pengguna tidak ditemukan.' });
-        return;
-      }
+      const user = resolveFreshAuthUser(req, res, db);
+      if (!user) return;
 
       const { name, phone, shift, positionTitle, departmentId } =
         req.body as Partial<UserAccount>;
@@ -2072,11 +2130,8 @@ export function createApiApp(): Express {
     asyncHandler(async (req: AuthedRequest, res) => {
       await syncFromTursoIfNeeded(true);
       const db = getDb();
-      const user = db.users.find((u) => u.id === req.authUser!.id);
-      if (!user) {
-        res.status(404).json({ error: 'Pengguna tidak ditemukan.' });
-        return;
-      }
+      const user = resolveFreshAuthUser(req, res, db);
+      if (!user) return;
 
       const blockKey = `pw|${user.id}`;
       const blockStatus = isFailureWindowBlocked(
@@ -2151,7 +2206,8 @@ export function createApiApp(): Express {
     asyncHandler(async (req: AuthedRequest, res) => {
       await syncFromTursoIfNeeded(true);
       const db = getDb();
-      const user = req.authUser!;
+      const user = resolveFreshAuthUser(req, res, db);
+      if (!user) return;
       const { departmentId, title, content, isAnonymous } = (req.body || {}) as {
         departmentId?: string;
         title?: string;
@@ -2203,10 +2259,11 @@ export function createApiApp(): Express {
     asyncHandler(async (req: AuthedRequest, res) => {
       await syncFromTursoIfNeeded(true);
       const db = getDb();
+      const user = resolveFreshAuthUser(req, res, db);
+      if (!user) return;
       if (ensureAnnualBipartitCycle(db)) {
         await saveDb(db);
       }
-      const user = req.authUser!;
       const { category, urgency, subject, chronology, departmentId } = (req.body || {}) as {
         category?: string;
         urgency?: string;
@@ -2270,7 +2327,8 @@ export function createApiApp(): Express {
     asyncHandler(async (req: AuthedRequest, res) => {
       await syncFromTursoIfNeeded(true);
       const db = getDb();
-      const user = req.authUser!;
+      const user = resolveFreshAuthUser(req, res, db);
+      if (!user) return;
       const { topic, text } = (req.body || {}) as { topic?: string; text?: string };
       const cleanTopic = typeof topic === 'string' ? topic.trim().slice(0, 160) : '';
       const cleanText = typeof text === 'string' ? text.trim().slice(0, 4000) : '';
@@ -2310,7 +2368,8 @@ export function createApiApp(): Express {
     asyncHandler(async (req: AuthedRequest, res) => {
       await syncFromTursoIfNeeded(true);
       const db = getDb();
-      const user = req.authUser!;
+      const user = resolveFreshAuthUser(req, res, db);
+      if (!user) return;
       const con = db.consultations.find((c) => c.id === req.params.id);
       if (!con) {
         res.status(404).json({ error: 'Sesi konsultasi tidak ditemukan.' });
@@ -2346,13 +2405,8 @@ export function createApiApp(): Express {
     asyncHandler(async (req: AuthedRequest, res) => {
       await syncFromTursoIfNeeded(true);
       const db = getDb();
-      const user = req.authUser!;
-      if (user.status !== 'aktif') {
-        res.status(403).json({
-          error: 'Hanya anggota dengan status keanggotaan aktif yang dapat memberikan suara.',
-        });
-        return;
-      }
+      const user = resolveFreshAuthUser(req, res, db);
+      if (!user) return;
       const poll = db.polls.find((p) => p.id === req.params.id);
       if (!poll) {
         res.status(404).json({ error: 'Polling tidak ditemukan.' });
@@ -2362,7 +2416,7 @@ export function createApiApp(): Express {
         res.status(400).json({ error: 'Periode voting ini telah ditutup.' });
         return;
       }
-      if (poll.deadline && /^\d{4}-\d{2}-\d{2}$/.test(poll.deadline) && poll.deadline < todayIso()) {
+      if (poll.deadline && /^\d{4}-\d{2}-\d{2}$/.test(poll.deadline) && poll.deadline < todayJakartaIso()) {
         res.status(400).json({ error: 'Batas waktu pengiriman suara untuk voting ini telah berakhir.' });
         return;
       }
@@ -2438,7 +2492,8 @@ export function createApiApp(): Express {
     asyncHandler(async (req: AuthedRequest, res) => {
       await syncFromTursoIfNeeded(true);
       const db = getDb();
-      const user = req.authUser!;
+      const user = resolveFreshAuthUser(req, res, db);
+      if (!user) return;
       const { topic, title, content } = (req.body || {}) as {
         topic?: string;
         title?: string;
@@ -2478,7 +2533,8 @@ export function createApiApp(): Express {
     asyncHandler(async (req: AuthedRequest, res) => {
       await syncFromTursoIfNeeded(true);
       const db = getDb();
-      const user = req.authUser!;
+      const user = resolveFreshAuthUser(req, res, db);
+      if (!user) return;
       const thread = db.forumThreads.find((t) => t.id === req.params.id);
       if (!thread) {
         res.status(404).json({ error: 'Topik diskusi tidak ditemukan.' });
@@ -2510,12 +2566,13 @@ export function createApiApp(): Express {
     asyncHandler(async (req: AuthedRequest, res) => {
       await syncFromTursoIfNeeded(true);
       const db = getDb();
+      const user = resolveFreshAuthUser(req, res, db);
+      if (!user) return;
       const idx = db.forumThreads.findIndex((t) => t.id === req.params.id);
       if (idx === -1) {
         res.status(404).json({ error: 'Topik diskusi tidak ditemukan.' });
         return;
       }
-      const user = req.authUser!;
       const thread = db.forumThreads[idx];
       const isStaff = user.role === 'pengurus' || user.role === 'admin';
       if (!isStaff && thread.authorId !== user.id) {
@@ -2535,7 +2592,9 @@ export function createApiApp(): Express {
     asyncHandler(async (req: AuthedRequest, res) => {
       await syncFromTursoIfNeeded(true);
       const db = getDb();
-      const userId = req.authUser!.id;
+      const user = resolveFreshAuthUser(req, res, db);
+      if (!user) return;
+      const userId = user.id;
       let markedCount = 0;
       for (const notif of db.notifications) {
         if ((notif.userId === 'all' || notif.userId === userId) && !notif.readBy.includes(userId)) {
@@ -2554,10 +2613,13 @@ export function createApiApp(): Express {
     '/api/portal/notifications/:id/read',
     requireAuth,
     asyncHandler(async (req: AuthedRequest, res) => {
+      await syncFromTursoIfNeeded(true);
       const db = getDb();
+      const user = resolveFreshAuthUser(req, res, db);
+      if (!user) return;
       const notif = db.notifications.find((n) => n.id === req.params.id);
-      if (notif && !notif.readBy.includes(req.authUser!.id)) {
-        notif.readBy.push(req.authUser!.id);
+      if (notif && !notif.readBy.includes(user.id)) {
+        notif.readBy.push(user.id);
         await saveDb(db);
       }
       res.json({ ok: true });
@@ -2577,9 +2639,11 @@ export function createApiApp(): Express {
     try {
       await syncFromTursoIfNeeded(true);
       const db = getDb();
+      const user = resolveFreshAuthUser(req, res, db);
+      if (!user) return;
       const result = await askSpmAssistant(
         db,
-        req.authUser!,
+        user,
         message.slice(0, 2000),
         Array.isArray(history) ? history : [],
         { currentTab: typeof currentTab === 'string' ? currentTab.slice(0, 40) : undefined }
@@ -2622,9 +2686,20 @@ export function createApiApp(): Express {
       sendEvent('status', { step: 'Menghubungkan ke data live Portal SPM...' });
       await syncFromTursoIfNeeded(true);
       const db = getDb();
+      const freshUser = db.users.find(
+        (u) =>
+          u.id === req.authUser?.id &&
+          u.status === 'aktif' &&
+          (u.tokenVersion || 1) === (req.authTokenVersion ?? 1)
+      );
+      if (!freshUser) {
+        sendEvent('error', { error: 'Sesi login tidak valid atau akun belum berstatus aktif.' });
+        return;
+      }
+      req.authUser = freshUser;
       const result = await askSpmAssistant(
         db,
-        req.authUser!,
+        freshUser,
         message.slice(0, 2000),
         Array.isArray(history) ? history : [],
         {
@@ -2649,13 +2724,14 @@ export function createApiApp(): Express {
     ktaVerifyRateLimiter,
     asyncHandler(async (req: AuthedRequest, res) => {
       await syncFromTursoIfNeeded(true);
+      const db = getDb();
+      if (!resolveFreshAuthUser(req, res, db)) return;
       const { qrPayload } = (req.body || {}) as { qrPayload?: string };
       if (!qrPayload || typeof qrPayload !== 'string' || !qrPayload.trim()) {
         res.status(400).json({ error: 'Data QR Code atau Nomor KTA tidak boleh kosong.' });
         return;
       }
 
-      const db = getDb();
       const { memberId, certCode } = parseKtaQrPayload(qrPayload.slice(0, 256));
       const normalizedId = memberId.toLowerCase();
       const matchedUser = db.users.find(
@@ -2768,18 +2844,8 @@ export function createApiApp(): Express {
     asyncHandler(async (req: AuthedRequest, res) => {
       await syncFromTursoIfNeeded(true);
       const db = getDb();
-      const staffUser = db.users.find(
-        (u) =>
-          u.id === req.authUser!.id &&
-          u.status !== 'nonaktif' &&
-          (u.role === 'pengurus' || u.role === 'admin')
-      );
-      if (!staffUser) {
-        res
-          .status(403)
-          .json({ error: 'Akses ditolak. Fitur ini khusus Pengurus dan Administrator.' });
-        return;
-      }
+      const staffUser = resolveFreshAuthUser(req, res, db, 'staff');
+      if (!staffUser) return;
       if (reconcileActiveMemberDuesWithFinance(db, staffUser.name) || ensureAnnualBipartitCycle(db)) {
         await saveDb(db);
       }
@@ -2821,6 +2887,7 @@ export function createApiApp(): Express {
     asyncHandler(async (req: AuthedRequest, res) => {
       await syncFromTursoIfNeeded(true);
       const db = getDb();
+      if (!resolveFreshAuthUser(req, res, db, 'staff')) return;
       const {
         name,
         nik,
@@ -3075,6 +3142,7 @@ export function createApiApp(): Express {
     asyncHandler(async (req: AuthedRequest, res) => {
       await syncFromTursoIfNeeded(true);
       const db = getDb();
+      if (!resolveFreshAuthUser(req, res, db, 'staff')) return;
       const target = db.users.find((u) => u.id === req.params.id);
       if (!target || (isHiddenSuperAdmin(target) && !isHiddenSuperAdmin(req.authUser))) {
         res.status(404).json({ error: 'Anggota tidak ditemukan.' });
@@ -3422,6 +3490,7 @@ export function createApiApp(): Express {
     asyncHandler(async (req: AuthedRequest, res) => {
       await syncFromTursoIfNeeded(true);
       const db = getDb();
+      if (!resolveFreshAuthUser(req, res, db, 'admin')) return;
       const targetIdx = db.users.findIndex((u) => u.id === req.params.id);
       if (targetIdx === -1) {
         res.status(404).json({ error: 'Akun pengguna tidak ditemukan.' });
@@ -3483,6 +3552,7 @@ export function createApiApp(): Express {
     asyncHandler(async (req: AuthedRequest, res) => {
       await syncFromTursoIfNeeded(true);
       const db = getDb();
+      if (!resolveFreshAuthUser(req, res, db, 'admin')) return;
       const body = req.body as { userIds?: unknown };
       if (!Array.isArray(body.userIds) || body.userIds.length === 0) {
         res.status(400).json({ error: 'Pilih minimal satu anggota untuk dihapus.' });
@@ -3583,6 +3653,7 @@ export function createApiApp(): Express {
     asyncHandler(async (req: AuthedRequest, res) => {
       await syncFromTursoIfNeeded(true);
       const db = getDb();
+      if (!resolveFreshAuthUser(req, res, db, 'staff')) return;
       const body = (req.body || {}) as {
         userIds?: unknown;
         status?: UserAccount['status'];
@@ -4292,6 +4363,8 @@ export function createApiApp(): Express {
     asyncHandler(async (req: AuthedRequest, res) => {
       await syncFromTursoIfNeeded(true);
       const db = getDb();
+      const actor = resolveFreshAuthUser(req, res, db, 'staff');
+      if (!actor) return;
       const asp = db.aspirations.find((a) => a.id === req.params.id);
       if (!asp) {
         res.status(404).json({ error: 'Aspirasi tidak ditemukan.' });
@@ -4363,8 +4436,13 @@ export function createApiApp(): Express {
         asp.officialResponse =
           typeof body.officialResponse === 'string' ? body.officialResponse.trim().slice(0, 3000) : '';
       }
-      asp.respondedBy = req.authUser!.name;
-      asp.respondedAt = todayIso();
+      if (asp.status !== 'Baru' || (asp.officialResponse && asp.officialResponse.trim().length > 0)) {
+        asp.respondedBy = actor.name;
+        asp.respondedAt = todayIso();
+      } else {
+        delete asp.respondedBy;
+        delete asp.respondedAt;
+      }
 
       if (asp.userId) {
         db.notifications.unshift({
@@ -4379,8 +4457,8 @@ export function createApiApp(): Express {
 
       appendAuditLog(
         db,
-        req.authUser!.name,
-        req.authUser!.role,
+        actor.name,
+        actor.role,
         'Menanggapi Aspirasi',
         `${asp.title} → ${asp.status}`
       );
@@ -4861,6 +4939,10 @@ export function createApiApp(): Express {
         res.status(400).json({ error: 'Format batas pendaftaran harus YYYY-MM-DD.' });
         return;
       }
+      if (rawRegDeadline && rawRegDeadline > cleanDate) {
+        res.status(400).json({ error: 'Batas pendaftaran tidak boleh melewati tanggal pelaksanaan kegiatan.' });
+        return;
+      }
       const safeOrganizer =
         typeof b.organizer === 'string' && b.organizer.trim() ? b.organizer.trim().slice(0, 140) : undefined;
       const safeSpeaker =
@@ -4981,6 +5063,10 @@ export function createApiApp(): Express {
           return;
         }
         evt.registrationDeadline = rawDl || undefined;
+      }
+      if (evt.registrationDeadline && evt.registrationDeadline > evt.date) {
+        res.status(400).json({ error: 'Batas pendaftaran tidak boleh melewati tanggal pelaksanaan kegiatan.' });
+        return;
       }
       if (b.agendaPoints !== undefined) {
         evt.agendaPoints = sanitizeAgendaPoints(b.agendaPoints);
@@ -6792,6 +6878,7 @@ export function createApiApp(): Express {
     asyncHandler(async (req: AuthedRequest, res) => {
       await syncFromTursoIfNeeded(true);
       const db = getDb();
+      if (!resolveFreshAuthUser(req, res, db, 'admin')) return;
       const body = (req.body || {}) as Record<string, unknown>;
       const nextSettings = { ...db.settings };
 
@@ -7056,6 +7143,10 @@ export function createApiApp(): Express {
       res.send(lines.join('\n'));
     })
   );
+
+  app.use('/api', (_req, res) => {
+    res.status(404).json({ error: 'Endpoint API tidak ditemukan.' });
+  });
 
   return app;
 }

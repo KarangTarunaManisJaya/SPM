@@ -9,6 +9,7 @@ import {
   X,
 } from 'lucide-react';
 import { api } from '../../lib/api';
+import { formatJakartaTimeHm } from '../../lib/jakartaTime';
 
 interface SuggestedAction {
   label: string;
@@ -41,10 +42,7 @@ const QUICK_QUESTIONS = [
 ];
 
 function nowTimeLabel(): string {
-  return new Date().toLocaleTimeString('id-ID', {
-    hour: '2-digit',
-    minute: '2-digit',
-  });
+  return formatJakartaTimeHm();
 }
 
 function buildWelcomeMessage(memberName: string, departmentName: string): ChatMessage {

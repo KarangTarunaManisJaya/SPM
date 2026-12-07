@@ -38,6 +38,7 @@ import {
 } from 'lucide-react';
 import { AdminOverviewResponse, api, isProtectedDownloadUrl } from '../../lib/api';
 import { safeHrefUrl, safeImageUrl } from '../../lib/assetUrl';
+import { getJakartaNowParts, shiftJakartaDaysIso, todayJakartaIso } from '../../lib/jakartaTime';
 import { resolveHeroSettings } from '../../lib/heroSlides';
 import { HeroSlideshowEditor } from './HeroSlideshowEditor';
 import { AdminPkbPeriodsPanel } from './AdminPkbPeriodsPanel';
@@ -105,9 +106,7 @@ export const AdminContent: React.FC<AdminContentProps> = ({ mode, data, onRefres
   const [pollTitle, setPollTitle] = useState('');
   const [pollDesc, setPollDesc] = useState('');
   const [pollCategory, setPollCategory] = useState<PollCategory>('Kebijakan & PKB');
-  const [pollDeadline, setPollDeadline] = useState(() =>
-    new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10)
-  );
+  const [pollDeadline, setPollDeadline] = useState(() => shiftJakartaDaysIso(14));
   const [pollDeptId, setPollDeptId] = useState('all');
   const [pollQuorum, setPollQuorum] = useState(50);
   const [pollAnonymous, setPollAnonymous] = useState(true);
@@ -126,7 +125,7 @@ export const AdminContent: React.FC<AdminContentProps> = ({ mode, data, onRefres
   const [editingEventId, setEditingEventId] = useState<string | null>(null);
   const [evTitle, setEvTitle] = useState('');
   const [evCat, setEvCat] = useState<EventCategory>('Rapat Anggota');
-  const [evDate, setEvDate] = useState(() => new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10));
+  const [evDate, setEvDate] = useState(() => shiftJakartaDaysIso(7));
   const [evTime, setEvTime] = useState('09:00 – 12:00 WIB');
   const [evLoc, setEvLoc] = useState('Aula Gedung Diklat');
   const [evQuota, setEvQuota] = useState(100);
@@ -152,9 +151,7 @@ export const AdminContent: React.FC<AdminContentProps> = ({ mode, data, onRefres
   const [docCat, setDocCat] = useState<UnionDocument['category']>('Notulen Rapat');
   const [docVer, setDocVer] = useState('v1.0');
   const [docNumber, setDocNumber] = useState('');
-  const [docEffectiveDate, setDocEffectiveDate] = useState(() =>
-    new Date().toISOString().slice(0, 10)
-  );
+  const [docEffectiveDate, setDocEffectiveDate] = useState(() => todayJakartaIso());
   const [docIssuer, setDocIssuer] = useState('');
   const [docStatus, setDocStatus] = useState<DocumentStatus>('Berlaku');
   const [docFileSize, setDocFileSize] = useState('540 KB');
@@ -187,7 +184,7 @@ export const AdminContent: React.FC<AdminContentProps> = ({ mode, data, onRefres
   const [newsSource, setNewsSource] = useState('');
   const [newsLocation, setNewsLocation] = useState('');
   const [newsDeptScope, setNewsDeptScope] = useState('Seluruh Departemen (24 Unit)');
-  const [newsPublishedAt, setNewsPublishedAt] = useState(() => new Date().toISOString().slice(0, 10));
+  const [newsPublishedAt, setNewsPublishedAt] = useState(() => todayJakartaIso());
   const [newsTagsInput, setNewsTagsInput] = useState('');
   const [newsImageUrl, setNewsImageUrl] = useState('');
   const [newsImageCaption, setNewsImageCaption] = useState('');
@@ -316,14 +313,14 @@ export const AdminContent: React.FC<AdminContentProps> = ({ mode, data, onRefres
   };
 
   if (mode === 'voting') {
-    const todayIso = new Date().toISOString().slice(0, 10);
+    const todayIso = todayJakartaIso();
 
     const resetPollForm = () => {
       setEditingPollId(null);
       setPollTitle('');
       setPollDesc('');
       setPollCategory('Kebijakan & PKB');
-      setPollDeadline(new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10));
+      setPollDeadline(shiftJakartaDaysIso(14));
       setPollDeptId('all');
       setPollQuorum(50);
       setPollAnonymous(true);
@@ -1175,7 +1172,7 @@ export const AdminContent: React.FC<AdminContentProps> = ({ mode, data, onRefres
       setEditingEventId(null);
       setEvTitle('');
       setEvCat('Rapat Anggota');
-      setEvDate(new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10));
+      setEvDate(shiftJakartaDaysIso(7));
       setEvTime('09:00 – 12:00 WIB');
       setEvLoc('Aula Gedung Diklat');
       setEvQuota(100);
@@ -1219,6 +1216,10 @@ export const AdminContent: React.FC<AdminContentProps> = ({ mode, data, onRefres
 
     const handleSubmitEvent = async (e: React.FormEvent) => {
       e.preventDefault();
+      if (evRegDeadline.trim() && evDate && evRegDeadline.trim() > evDate) {
+        setErrorMsg('Batas pendaftaran tidak boleh melewati tanggal pelaksanaan kegiatan.');
+        return;
+      }
       const agendaPoints = parseAgendaLines(evAgendaText);
       const sharedPayload = {
         title: evTitle.trim(),
@@ -1392,33 +1393,40 @@ export const AdminContent: React.FC<AdminContentProps> = ({ mode, data, onRefres
                 </div>
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-slate-700">Sasaran Peserta</label>
-                  <select
-                    value={
-                      [
-                        'Seluruh Anggota & Pengurus',
-                        'Pengurus & Koordinator Unit',
-                        'Perwakilan Shift & Departemen',
-                        'Terbuka untuk Umum / Karyawan',
-                        ...data.departments.filter((d) => d.active).map((d) => `Unit ${d.name}`),
-                      ].includes(evTargetScope)
-                        ? evTargetScope
-                        : 'Seluruh Anggota & Pengurus'
-                    }
-                    onChange={(e) => setEvTargetScope(e.target.value)}
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs focus:border-blue-900 focus:outline-hidden"
-                  >
-                    <option value="Seluruh Anggota & Pengurus">Seluruh Anggota &amp; Pengurus</option>
-                    <option value="Pengurus & Koordinator Unit">Pengurus &amp; Koordinator Unit</option>
-                    <option value="Perwakilan Shift & Departemen">Perwakilan Shift &amp; Departemen</option>
-                    <option value="Terbuka untuk Umum / Karyawan">Terbuka untuk Umum / Karyawan</option>
-                    {data.departments
-                      .filter((d) => d.active)
-                      .map((d) => (
-                        <option key={d.id} value={`Unit ${d.name}`}>
-                          Unit {d.name}
-                        </option>
-                      ))}
-                  </select>
+                  {(() => {
+                    const standardEventScopes = [
+                      'Seluruh Anggota & Pengurus',
+                      'Pengurus & Koordinator Unit',
+                      'Perwakilan Shift & Departemen',
+                      'Terbuka untuk Umum / Karyawan',
+                      ...data.departments.filter((d) => d.active).map((d) => `Unit ${d.name}`),
+                    ];
+                    const hasCustomEventScope = Boolean(
+                      evTargetScope && !standardEventScopes.includes(evTargetScope)
+                    );
+                    return (
+                      <select
+                        value={evTargetScope || 'Seluruh Anggota & Pengurus'}
+                        onChange={(e) => setEvTargetScope(e.target.value)}
+                        className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs focus:border-blue-900 focus:outline-hidden"
+                      >
+                        <option value="Seluruh Anggota & Pengurus">Seluruh Anggota &amp; Pengurus</option>
+                        <option value="Pengurus & Koordinator Unit">Pengurus &amp; Koordinator Unit</option>
+                        <option value="Perwakilan Shift & Departemen">Perwakilan Shift &amp; Departemen</option>
+                        <option value="Terbuka untuk Umum / Karyawan">Terbuka untuk Umum / Karyawan</option>
+                        {data.departments
+                          .filter((d) => d.active)
+                          .map((d) => (
+                            <option key={d.id} value={`Unit ${d.name}`}>
+                              Unit {d.name}
+                            </option>
+                          ))}
+                        {hasCustomEventScope && (
+                          <option value={evTargetScope}>{evTargetScope}</option>
+                        )}
+                      </select>
+                    );
+                  })()}
                 </div>
               </div>
             </div>
@@ -1447,6 +1455,7 @@ export const AdminContent: React.FC<AdminContentProps> = ({ mode, data, onRefres
                   </label>
                   <input
                     type="date"
+                    max={evDate || undefined}
                     value={evRegDeadline}
                     onChange={(e) => setEvRegDeadline(e.target.value)}
                     className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs focus:border-blue-900 focus:outline-hidden"
@@ -1919,7 +1928,7 @@ export const AdminContent: React.FC<AdminContentProps> = ({ mode, data, onRefres
   }
 
   if (mode === 'dokumen') {
-    const todayIso = new Date().toISOString().slice(0, 10);
+    const todayIso = todayJakartaIso();
     const docsList = data.documents ?? [];
     const mediaDocsAndPhotos = (data.mediaAssets ?? []).filter(
       (m) => m.kind === 'document' || m.kind === 'photo'
@@ -3046,7 +3055,7 @@ export const AdminContent: React.FC<AdminContentProps> = ({ mode, data, onRefres
       setNewsSource('');
       setNewsLocation('');
       setNewsDeptScope('Seluruh Departemen (24 Unit)');
-      setNewsPublishedAt(new Date().toISOString().slice(0, 10));
+      setNewsPublishedAt(todayJakartaIso());
       setNewsTagsInput('');
       setNewsImageUrl('');
       setNewsImageCaption('');
@@ -3070,7 +3079,7 @@ export const AdminContent: React.FC<AdminContentProps> = ({ mode, data, onRefres
       setNewsSource(article.sourceName || '');
       setNewsLocation(article.location || '');
       setNewsDeptScope(article.departmentScope || 'Seluruh Departemen (24 Unit)');
-      setNewsPublishedAt(article.publishedAt || new Date().toISOString().slice(0, 10));
+      setNewsPublishedAt(article.publishedAt || todayJakartaIso());
       setNewsTagsInput((article.tags || []).join(', '));
       setNewsImageUrl(article.imageUrl || '');
       setNewsImageCaption(article.imageCaption || '');
@@ -3147,7 +3156,7 @@ export const AdminContent: React.FC<AdminContentProps> = ({ mode, data, onRefres
         return;
       }
 
-      const today = new Date().toISOString().slice(0, 10);
+      const today = todayJakartaIso();
       const added: NewsAttachment[] = [];
 
       for (const file of files.slice(0, slotsLeft)) {
@@ -3204,7 +3213,7 @@ export const AdminContent: React.FC<AdminContentProps> = ({ mode, data, onRefres
           fileType: 'Tautan Dokumen',
           fileSize: 'Eksternal',
           url,
-          uploadedAt: new Date().toISOString().slice(0, 10),
+          uploadedAt: todayJakartaIso(),
         },
       ]);
       setDocLinkName('');
@@ -3896,6 +3905,15 @@ export const AdminContent: React.FC<AdminContentProps> = ({ mode, data, onRefres
 
     const getAssetUsages = (url: string): string[] => {
       const refs: string[] = [];
+      if (data.settings?.logoUrl === url) {
+        refs.push('Pengaturan Sistem: Logo Organisasi Aktif');
+      }
+      for (const slide of data.settings?.heroSlides || []) {
+        if (slide.imageUrl === url) {
+          refs.push('Beranda: Slideshow Foto Utama');
+          break;
+        }
+      }
       for (const n of data.news) {
         if (
           n.imageUrl === url ||
@@ -3905,15 +3923,24 @@ export const AdminContent: React.FC<AdminContentProps> = ({ mode, data, onRefres
           refs.push(`Berita: ${n.title}`);
         }
       }
+      for (const doc of data.documents || []) {
+        if (doc.attachmentUrl === url) {
+          refs.push(`Dokumen: ${doc.title}`);
+        }
+      }
+      for (const pkb of data.pkbPeriods || []) {
+        if (pkb.attachmentUrl === url) {
+          refs.push(`Periode PKB: ${pkb.periodLabel}`);
+        }
+      }
+      for (const ann of data.announcements || []) {
+        if (ann.attachmentUrl === url) {
+          refs.push(`Pengumuman: ${ann.title}`);
+        }
+      }
       for (const o of data.officers) {
         if (o.photoUrl === url) {
           refs.push(`Pengurus: ${o.name}`);
-        }
-      }
-      for (const slide of data.settings?.heroSlides || []) {
-        if (slide.imageUrl === url) {
-          refs.push('Beranda: Slideshow Foto Utama');
-          break;
         }
       }
       for (const u of data.users) {
@@ -5067,9 +5094,9 @@ export const AdminContent: React.FC<AdminContentProps> = ({ mode, data, onRefres
 
   // PENGUMUMAN
   const buildSuggestedAnnLetterNo = () => {
-    const now = new Date();
-    const year = now.getFullYear();
-    const month = String(now.getMonth() + 1).padStart(2, '0');
+    const parts = getJakartaNowParts();
+    const year = parts.year;
+    const month = String(parts.month).padStart(2, '0');
     const existing = new Set(
       data.announcements.map((a) => (a.letterNumber || '').toUpperCase()).filter(Boolean)
     );
@@ -5299,31 +5326,38 @@ export const AdminContent: React.FC<AdminContentProps> = ({ mode, data, onRefres
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
                 <label className="mb-1 block text-xs font-semibold text-slate-700">Sasaran Penerima</label>
-                <select
-                  value={
-                    [
-                      'Seluruh Anggota & Karyawan',
-                      'Pengurus & Koordinator Unit',
-                      'Anggota Aktif & Tim Advokasi',
-                      ...data.departments.filter((d) => d.active).map((d) => `Unit ${d.name}`),
-                    ].includes(annTargetAudience)
-                      ? annTargetAudience
-                      : 'Seluruh Anggota & Karyawan'
-                  }
-                  onChange={(e) => setAnnTargetAudience(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs focus:border-blue-900 focus:outline-hidden"
-                >
-                  <option value="Seluruh Anggota & Karyawan">Seluruh Anggota &amp; Karyawan</option>
-                  <option value="Pengurus & Koordinator Unit">Pengurus &amp; Koordinator Unit</option>
-                  <option value="Anggota Aktif & Tim Advokasi">Anggota Aktif &amp; Tim Advokasi</option>
-                  {data.departments
-                    .filter((d) => d.active)
-                    .map((d) => (
-                      <option key={d.id} value={`Unit ${d.name}`}>
-                        Unit {d.name}
-                      </option>
-                    ))}
-                </select>
+                {(() => {
+                  const standardAudienceOptions = [
+                    'Seluruh Anggota & Karyawan',
+                    'Pengurus & Koordinator Unit',
+                    'Anggota Aktif & Tim Advokasi',
+                    ...data.departments.filter((d) => d.active).map((d) => `Unit ${d.name}`),
+                  ];
+                  const hasCustomAudience = Boolean(
+                    annTargetAudience && !standardAudienceOptions.includes(annTargetAudience)
+                  );
+                  return (
+                    <select
+                      value={annTargetAudience || 'Seluruh Anggota & Karyawan'}
+                      onChange={(e) => setAnnTargetAudience(e.target.value)}
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs focus:border-blue-900 focus:outline-hidden"
+                    >
+                      <option value="Seluruh Anggota & Karyawan">Seluruh Anggota &amp; Karyawan</option>
+                      <option value="Pengurus & Koordinator Unit">Pengurus &amp; Koordinator Unit</option>
+                      <option value="Anggota Aktif & Tim Advokasi">Anggota Aktif &amp; Tim Advokasi</option>
+                      {data.departments
+                        .filter((d) => d.active)
+                        .map((d) => (
+                          <option key={d.id} value={`Unit ${d.name}`}>
+                            Unit {d.name}
+                          </option>
+                        ))}
+                      {hasCustomAudience && (
+                        <option value={annTargetAudience}>{annTargetAudience}</option>
+                      )}
+                    </select>
+                  );
+                })()}
               </div>
               <div>
                 <label className="mb-1 block text-xs font-semibold text-slate-700">Diterbitkan Oleh</label>

@@ -23,6 +23,7 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
+import { currentJakartaYear, todayJakartaIso } from '../../lib/jakartaTime';
 import {
   Bar,
   CartesianGrid,
@@ -35,6 +36,13 @@ import {
 } from 'recharts';
 import { motion } from 'motion/react';
 import { AdminOverviewResponse } from '../../lib/api';
+import {
+  downloadAccommodatedAspirationsCsv,
+  downloadAccommodatedAspirationsPdf,
+  filterAccommodatedAspirations,
+  formatYearMonthLabel,
+  getAccommodatedAspirationMonths,
+} from '../../lib/accommodatedAspirationsExport';
 import { Department, PublicUser } from '../../types/spm';
 import { AdminTab } from './AdminSidebarApp';
 import { BipartitHistoryPanel } from './BipartitHistoryPanel';
@@ -83,6 +91,12 @@ export const AdminReports: React.FC<AdminReportsProps> = ({
   const [sortAsc, setSortAsc] = useState(false);
   const [selectedDept, setSelectedDept] = useState<Department | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  const [aspReportMonth, setAspReportMonth] = useState<string>('Semua');
+  const [aspPdfBusy, setAspPdfBusy] = useState(false);
+  const [aspExportFeedback, setAspExportFeedback] = useState<{
+    type: 'ok' | 'err';
+    text: string;
+  } | null>(null);
 
   useEffect(() => {
     if (!selectedDept) return;
@@ -461,7 +475,7 @@ export const AdminReports: React.FC<AdminReportsProps> = ({
   };
 
   const handleExportFullReportCsv = () => {
-    const today = new Date().toISOString().slice(0, 10);
+    const today = todayJakartaIso();
     const headers = [
       'Kode Dept',
       'Nama Departemen',
@@ -524,6 +538,81 @@ export const AdminReports: React.FC<AdminReportsProps> = ({
       await onRefresh();
     } finally {
       setRefreshing(false);
+    }
+  };
+
+  const accommodatedMonths = useMemo(
+    () => getAccommodatedAspirationMonths(data.aspirations),
+    [data.aspirations]
+  );
+
+  const effectiveAspReportMonth =
+    aspReportMonth !== 'Semua' && !accommodatedMonths.includes(aspReportMonth)
+      ? 'Semua'
+      : aspReportMonth;
+
+  const accommodatedItems = useMemo(
+    () => filterAccommodatedAspirations(data.aspirations, effectiveAspReportMonth),
+    [data.aspirations, effectiveAspReportMonth]
+  );
+
+  const handleDownloadAccommodatedCsv = () => {
+    setAspExportFeedback(null);
+    const count = downloadAccommodatedAspirationsCsv({
+      aspirations: data.aspirations,
+      allAspirationsCount: data.aspirations.length,
+      settings: data.settings,
+      monthFilter: effectiveAspReportMonth,
+    });
+    if (count === 0) {
+      setAspExportFeedback({
+        type: 'err',
+        text: 'Belum ada aspirasi berstatus Diakomodasi untuk periode yang dipilih.',
+      });
+      return;
+    }
+    const periodInfo =
+      effectiveAspReportMonth === 'Semua'
+        ? 'semua periode'
+        : `bulan ${formatYearMonthLabel(effectiveAspReportMonth)}`;
+    setAspExportFeedback({
+      type: 'ok',
+      text: `Lampiran CSV (${count} aspirasi Diakomodasi, ${periodInfo}) berhasil diunduh.`,
+    });
+  };
+
+  const handleDownloadAccommodatedPdf = async () => {
+    setAspExportFeedback(null);
+    setAspPdfBusy(true);
+    try {
+      const count = await downloadAccommodatedAspirationsPdf({
+        aspirations: data.aspirations,
+        allAspirationsCount: data.aspirations.length,
+        settings: data.settings,
+        monthFilter: effectiveAspReportMonth,
+      });
+      if (count === 0) {
+        setAspExportFeedback({
+          type: 'err',
+          text: 'Belum ada aspirasi berstatus Diakomodasi untuk periode yang dipilih.',
+        });
+        return;
+      }
+      const periodInfo =
+        effectiveAspReportMonth === 'Semua'
+          ? 'semua periode'
+          : `bulan ${formatYearMonthLabel(effectiveAspReportMonth)}`;
+      setAspExportFeedback({
+        type: 'ok',
+        text: `Lampiran PDF (${count} aspirasi Diakomodasi, ${periodInfo}) berhasil diunduh.`,
+      });
+    } catch (err) {
+      setAspExportFeedback({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Gagal membuat file PDF ringkasan aspirasi.',
+      });
+    } finally {
+      setAspPdfBusy(false);
     }
   };
 
@@ -632,7 +721,7 @@ export const AdminReports: React.FC<AdminReportsProps> = ({
         <div className="rounded-xl border border-slate-200 bg-white p-5">
           <div className="flex items-center justify-between">
             <p className="text-xs font-medium text-slate-500">
-              Penyelesaian Bipartit ({data.settings.bipartitActiveYear || new Date().getFullYear()})
+              Penyelesaian Bipartit ({data.settings.bipartitActiveYear || currentJakartaYear()})
             </p>
             <ShieldAlert className="h-4 w-4 text-amber-600" />
           </div>
@@ -1272,6 +1361,74 @@ export const AdminReports: React.FC<AdminReportsProps> = ({
                 Dari {advocacyStats.aspirationsTotal} aspirasi masuk,{' '}
                 <strong>{advocacyStats.aspAnonim}</strong> disampaikan secara anonim.
               </p>
+
+              {/* Unduh Lampiran Laporan Bulanan Pengurus */}
+              <div className="rounded-lg border border-emerald-200 bg-emerald-50/50 p-3.5 space-y-2.5">
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                  <div>
+                    <p className="text-xs font-bold text-emerald-950">
+                      Lampiran Laporan Bulanan Pengurus
+                    </p>
+                    <p className="text-[11px] text-emerald-800">
+                      Unduh ringkasan resmi aspirasi yang telah berstatus{' '}
+                      <span className="font-semibold">Diakomodasi</span> beserta tanggapan dan PIC.
+                    </p>
+                  </div>
+                  {accommodatedMonths.length > 0 && (
+                    <select
+                      aria-label="Filter bulan lampiran aspirasi diakomodasi"
+                      value={effectiveAspReportMonth}
+                      onChange={(e) => {
+                        setAspReportMonth(e.target.value);
+                        setAspExportFeedback(null);
+                      }}
+                      className="rounded-md border border-emerald-300 bg-white px-2.5 py-1.5 text-xs font-medium text-emerald-950 focus:border-emerald-700 focus:outline-none"
+                    >
+                      <option value="Semua">
+                        Semua Bulan ({advocacyStats.aspDiakomodasi})
+                      </option>
+                      {accommodatedMonths.map((ym) => (
+                        <option key={ym} value={ym}>
+                          {formatYearMonthLabel(ym)}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={accommodatedItems.length === 0 || aspPdfBusy}
+                    onClick={handleDownloadAccommodatedPdf}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <FileText className="h-3.5 w-3.5" />
+                    {aspPdfBusy
+                      ? 'Menyiapkan PDF...'
+                      : `Unduh Lampiran PDF (${accommodatedItems.length})`}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={accommodatedItems.length === 0}
+                    onClick={handleDownloadAccommodatedCsv}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-700 bg-white px-3 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-50 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <FileSpreadsheet className="h-3.5 w-3.5" />
+                    Unduh Lampiran CSV ({accommodatedItems.length})
+                  </button>
+                </div>
+
+                {aspExportFeedback && (
+                  <p
+                    className={`text-[11px] font-medium ${
+                      aspExportFeedback.type === 'err' ? 'text-red-700' : 'text-emerald-800'
+                    }`}
+                  >
+                    {aspExportFeedback.text}
+                  </p>
+                )}
+              </div>
 
               <div className="border-t border-slate-100 pt-4">
                 <p className="mb-2.5 text-xs font-bold uppercase tracking-wide text-slate-500">

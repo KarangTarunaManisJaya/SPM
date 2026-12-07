@@ -4,6 +4,7 @@ import type {
   Complaint,
   SystemSettings,
 } from '../types/spm';
+import { currentJakartaYear } from './jakartaTime';
 
 const MONTH_LABELS = [
   'Jan',
@@ -162,7 +163,7 @@ export function buildBipartitYearTimeline(
   lastResetAt?: string;
   entries: BipartitYearTimelineEntry[];
 } {
-  const activeYear = settings.bipartitActiveYear || new Date().getFullYear();
+  const activeYear = settings.bipartitActiveYear || currentJakartaYear();
   const currentEntry = buildActiveYearBipartitSnapshot(activeYear, complaints);
   const archived: BipartitYearTimelineEntry[] = (settings.bipartitYearlyHistory || [])
     .filter((h) => h.year !== activeYear)

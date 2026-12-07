@@ -8,6 +8,8 @@ import {
   ChevronUp,
   Clock,
   Download,
+  FileSpreadsheet,
+  FileText,
   Filter,
   History,
   Layers,
@@ -22,6 +24,14 @@ import {
   UserCheck,
 } from 'lucide-react';
 import { AdminOverviewResponse, api } from '../../lib/api';
+import { currentJakartaYear, diffCalendarDaysFromIso, todayJakartaIso } from '../../lib/jakartaTime';
+import {
+  downloadAccommodatedAspirationsCsv,
+  downloadAccommodatedAspirationsPdf,
+  filterAccommodatedAspirations,
+  formatYearMonthLabel,
+  getAccommodatedAspirationMonths,
+} from '../../lib/accommodatedAspirationsExport';
 import { BipartitHistoryPanel } from './BipartitHistoryPanel';
 import {
   Aspiration,
@@ -100,10 +110,15 @@ function csvEscapeCell(value: unknown): string {
 
 function getTicketAgeLabel(createdAt?: string): string {
   if (!createdAt) return '-';
+  const calendarDays = diffCalendarDaysFromIso(createdAt);
+  if (calendarDays !== null) {
+    if (calendarDays <= 0) return 'Hari ini';
+    if (calendarDays === 1) return '1 hari lalu';
+    return `${calendarDays} hari lalu`;
+  }
   const parsed = new Date(createdAt);
   if (Number.isNaN(parsed.getTime())) return createdAt;
-  const now = new Date();
-  const diffDays = Math.floor((now.getTime() - parsed.getTime()) / (1000 * 60 * 60 * 24));
+  const diffDays = Math.floor((Date.now() - parsed.getTime()) / (1000 * 60 * 60 * 24));
   if (diffDays <= 0) return 'Hari ini';
   if (diffDays === 1) return '1 hari lalu';
   return `${diffDays} hari lalu`;
@@ -165,6 +180,8 @@ export const AdminAdvocacy: React.FC<AdminAdvocacyProps> = ({ mode, data, onRefr
   const [conSortBy, setConSortBy] = useState<'priority' | 'newest' | 'oldest'>('priority');
 
   const [busy, setBusy] = useState(false);
+  const [aspReportMonth, setAspReportMonth] = useState<string>('Semua');
+  const [aspPdfBusy, setAspPdfBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [noticeMsg, setNoticeMsg] = useState('');
 
@@ -839,12 +856,80 @@ export const AdminAdvocacy: React.FC<AdminAdvocacyProps> = ({ mode, data, onRefr
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `aspirasi-departemen-spm-${new Date().toISOString().slice(0, 10)}.csv`;
+    link.download = `aspirasi-departemen-spm-${todayJakartaIso()}.csv`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
     URL.revokeObjectURL(url);
     setNoticeMsg(`Berhasil mengekspor ${filteredAspirations.length} aspirasi ke CSV.`);
+  };
+
+  const accommodatedMonths = useMemo(
+    () => getAccommodatedAspirationMonths(aspirationsList),
+    [aspirationsList]
+  );
+
+  const effectiveAspReportMonth =
+    aspReportMonth !== 'Semua' && !accommodatedMonths.includes(aspReportMonth)
+      ? 'Semua'
+      : aspReportMonth;
+
+  const accommodatedItems = useMemo(
+    () => filterAccommodatedAspirations(aspirationsList, effectiveAspReportMonth),
+    [aspirationsList, effectiveAspReportMonth]
+  );
+
+  const handleDownloadAccommodatedCsv = () => {
+    setErrorMsg('');
+    setNoticeMsg('');
+    const count = downloadAccommodatedAspirationsCsv({
+      aspirations: aspirationsList,
+      allAspirationsCount: aspirationsList.length,
+      settings: data.settings,
+      monthFilter: effectiveAspReportMonth,
+    });
+    if (count === 0) {
+      setErrorMsg('Belum ada aspirasi berstatus Diakomodasi untuk periode yang dipilih.');
+      return;
+    }
+    const periodInfo =
+      effectiveAspReportMonth === 'Semua'
+        ? 'semua periode'
+        : `bulan ${formatYearMonthLabel(effectiveAspReportMonth)}`;
+    setNoticeMsg(
+      `Berhasil mengunduh lampiran CSV berisi ${count} aspirasi yang telah Diakomodasi (${periodInfo}).`
+    );
+  };
+
+  const handleDownloadAccommodatedPdf = async () => {
+    setErrorMsg('');
+    setNoticeMsg('');
+    setAspPdfBusy(true);
+    try {
+      const count = await downloadAccommodatedAspirationsPdf({
+        aspirations: aspirationsList,
+        allAspirationsCount: aspirationsList.length,
+        settings: data.settings,
+        monthFilter: effectiveAspReportMonth,
+      });
+      if (count === 0) {
+        setErrorMsg('Belum ada aspirasi berstatus Diakomodasi untuk periode yang dipilih.');
+        return;
+      }
+      const periodInfo =
+        effectiveAspReportMonth === 'Semua'
+          ? 'semua periode'
+          : `bulan ${formatYearMonthLabel(effectiveAspReportMonth)}`;
+      setNoticeMsg(
+        `Berhasil mengunduh lampiran PDF berisi ${count} aspirasi yang telah Diakomodasi (${periodInfo}).`
+      );
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Gagal membuat file PDF ringkasan aspirasi.'
+      );
+    } finally {
+      setAspPdfBusy(false);
+    }
   };
 
   const getAspStatusBadgeClass = (status: Aspiration['status']) => {
@@ -1151,6 +1236,43 @@ export const AdminAdvocacy: React.FC<AdminAdvocacyProps> = ({ mode, data, onRefr
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            {accommodatedMonths.length > 0 && (
+              <select
+                aria-label="Filter bulan lampiran aspirasi diakomodasi"
+                value={effectiveAspReportMonth}
+                onChange={(e) => setAspReportMonth(e.target.value)}
+                className="rounded-lg border border-emerald-200 bg-emerald-50/60 px-2.5 py-2 text-xs font-medium text-emerald-900 focus:border-emerald-600 focus:outline-none"
+              >
+                <option value="Semua">Semua Bulan ({aspirationStats.byStatus.Diakomodasi})</option>
+                {accommodatedMonths.map((ym) => (
+                  <option key={ym} value={ym}>
+                    {formatYearMonthLabel(ym)}
+                  </option>
+                ))}
+              </select>
+            )}
+            <button
+              type="button"
+              disabled={accommodatedItems.length === 0 || aspPdfBusy}
+              onClick={handleDownloadAccommodatedPdf}
+              title="Unduh ringkasan aspirasi Diakomodasi dalam format PDF untuk lampiran laporan bulanan pengurus"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <FileText className="h-3.5 w-3.5" />
+              {aspPdfBusy
+                ? 'Membuat PDF...'
+                : `Lampiran Diakomodasi PDF (${accommodatedItems.length})`}
+            </button>
+            <button
+              type="button"
+              disabled={accommodatedItems.length === 0}
+              onClick={handleDownloadAccommodatedCsv}
+              title="Unduh ringkasan aspirasi Diakomodasi dalam format CSV untuk lampiran laporan bulanan pengurus"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-700 bg-white px-3 py-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-50 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <FileSpreadsheet className="h-3.5 w-3.5" />
+              Lampiran Diakomodasi CSV ({accommodatedItems.length})
+            </button>
             <button
               type="button"
               disabled={filteredAspirations.length === 0}
@@ -1158,7 +1280,7 @@ export const AdminAdvocacy: React.FC<AdminAdvocacyProps> = ({ mode, data, onRefr
               className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
             >
               <Download className="h-3.5 w-3.5" />
-              Ekspor CSV ({filteredAspirations.length})
+              Ekspor Semua CSV ({filteredAspirations.length})
             </button>
           </div>
         </div>
@@ -1723,7 +1845,7 @@ export const AdminAdvocacy: React.FC<AdminAdvocacyProps> = ({ mode, data, onRefr
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `pengaduan-advokasi-spm-${new Date().toISOString().slice(0, 10)}.csv`;
+    link.download = `pengaduan-advokasi-spm-${todayJakartaIso()}.csv`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -2071,7 +2193,7 @@ export const AdminAdvocacy: React.FC<AdminAdvocacyProps> = ({ mode, data, onRefr
         <p className="text-xs text-slate-500">
           Siklus Tahun{' '}
           <strong className="font-mono text-slate-800">
-            {data.settings.bipartitActiveYear || new Date().getFullYear()}
+            {data.settings.bipartitActiveYear || currentJakartaYear()}
           </strong>{' '}
           (reset ke 0 tiap 1 Jan) ·{' '}
           <strong className="font-mono text-slate-800">{filteredComplaints.length}</strong> pengaduan &amp;{' '}

@@ -1168,16 +1168,46 @@ export function stripPassword(user: UserAccount): PublicUser {
   return rest;
 }
 
+function getJakartaDateParts(d: Date = new Date()): {
+  year: string;
+  month: string;
+  day: string;
+  hour: string;
+  minute: string;
+  second: string;
+} {
+  const formatter = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Jakarta',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false,
+  });
+  const map: Record<string, string> = {};
+  for (const p of formatter.formatToParts(d)) {
+    if (p.type !== 'literal') map[p.type] = p.value;
+  }
+  return {
+    year: map.year || String(d.getUTCFullYear()),
+    month: map.month || '01',
+    day: map.day || '01',
+    hour: map.hour === '24' ? '00' : map.hour || '00',
+    minute: map.minute || '00',
+    second: map.second || '00',
+  };
+}
+
 export function formatNow(): string {
-  const d = new Date();
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+  const p = getJakartaDateParts();
+  return `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}:${p.second}`;
 }
 
 export function todayIso(): string {
-  const d = new Date();
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  const p = getJakartaDateParts();
+  return `${p.year}-${p.month}-${p.day}`;
 }
 
 export function appendAuditLog(

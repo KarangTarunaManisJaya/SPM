@@ -38,6 +38,7 @@ import QRCode from 'qrcode';
 import { assetUrl } from '../../lib/assetUrl';
 import { resolveBrandLogoUrl } from '../../lib/brandLogo';
 import { subscribeRealtimeUpdates } from '../../lib/realtime';
+import { todayJakartaIso } from '../../lib/jakartaTime';
 import {
   ResponsiveContainer,
   BarChart,
@@ -842,7 +843,7 @@ export const PortalSidebarApp: React.FC<PortalSidebarAppProps> = ({
                     <p className="text-xs text-slate-500">Voting Aktif</p>
                     <p className="mt-1.5 font-mono text-lg font-bold text-slate-900 tabular-nums">
                       {(() => {
-                        const todayIso = new Date().toISOString().slice(0, 10);
+                        const todayIso = todayJakartaIso();
                         return polls.filter(
                           (p) =>
                             p.active &&

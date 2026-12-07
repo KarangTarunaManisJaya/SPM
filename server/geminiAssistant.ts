@@ -7,6 +7,7 @@ import {
   Type,
 } from '@google/genai';
 import { SpmDatabase, UserAccount } from '../src/types/spm.js';
+import { todayJakartaIso } from './bipartitHistory.js';
 
 export interface ChatTurn {
   role: 'user' | 'model';
@@ -197,7 +198,7 @@ function executeMemberLiveStatus(db: SpmDatabase, user: UserAccount, focus = 'se
   const myComplaints = db.complaints.filter((c) => c.userId === user.id);
   const myAspirations = db.aspirations.filter((a) => a.userId === user.id);
   const myConsultations = db.consultations.filter((c) => c.userId === user.id);
-  const todayIso = new Date().toISOString().slice(0, 10);
+  const todayIso = todayJakartaIso();
   const unvotedActivePolls = db.polls
     .filter(
       (p) =>
@@ -445,7 +446,7 @@ function executeSearchUnionKnowledge(db: SpmDatabase, rawQuery: string) {
 
 function executeListEventsAndPolls(db: SpmDatabase, user: UserAccount, topic = '') {
   const tokens = tokenizeQuery(topic);
-  const todayIso = new Date().toISOString().slice(0, 10);
+  const todayIso = todayJakartaIso();
 
   const events = db.events
     .map((ev) => ({

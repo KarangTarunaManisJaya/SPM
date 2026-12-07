@@ -26,6 +26,7 @@ import {
 } from 'lucide-react';
 import { AdminOverviewResponse, api } from '../../lib/api';
 import { DEFAULT_BRAND_LOGO_URL, resolveBrandLogoUrl } from '../../lib/brandLogo';
+import { todayJakartaIso } from '../../lib/jakartaTime';
 import { AuditLog, DuesRecord, FinanceEntry, LoginLog, PublicPageKey, PublicUser } from '../../types/spm';
 import { HeroSlideshowEditor } from './HeroSlideshowEditor';
 
@@ -169,7 +170,7 @@ export const AdminFinanceSystem: React.FC<AdminFinanceSystemProps> = ({
   const [finCat, setFinCat] = useState('Iuran Anggota Payroll');
   const [finDesc, setFinDesc] = useState('');
   const [finAmount, setFinAmount] = useState('');
-  const [finDate, setFinDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [finDate, setFinDate] = useState(() => todayJakartaIso());
   const [finPaymentMethod, setFinPaymentMethod] =
     useState<NonNullable<FinanceEntry['paymentMethod']>>('Transfer Bank');
   const [finRefNo, setFinRefNo] = useState('');
@@ -376,7 +377,7 @@ export const AdminFinanceSystem: React.FC<AdminFinanceSystemProps> = ({
 
     const buildSuggestedRefNo = (type: 'pemasukan' | 'pengeluaran', dateStr: string) => {
       const prefix = type === 'pemasukan' ? 'BKM' : 'BKK';
-      const ym = (dateStr || new Date().toISOString().slice(0, 10)).slice(0, 7).replace('-', '');
+      const ym = (dateStr || todayJakartaIso()).slice(0, 7).replace('-', '');
       const existingRefs = new Set(
         data.financeEntries.map((f) => (f.referenceNo || '').toUpperCase()).filter(Boolean)
       );
@@ -395,7 +396,7 @@ export const AdminFinanceSystem: React.FC<AdminFinanceSystemProps> = ({
       setFinCat(nextType === 'pemasukan' ? FINANCE_INCOME_CATEGORIES[0] : FINANCE_EXPENSE_CATEGORIES[0]);
       setFinDesc('');
       setFinAmount('');
-      setFinDate(new Date().toISOString().slice(0, 10));
+      setFinDate(todayJakartaIso());
       setFinPaymentMethod(nextType === 'pemasukan' ? 'Potong Gaji (Payroll)' : 'Transfer Bank');
       setFinRefNo('');
       setFinCounterparty('');
@@ -524,7 +525,7 @@ export const AdminFinanceSystem: React.FC<AdminFinanceSystemProps> = ({
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
-      link.download = `kas-spm-${new Date().toISOString().slice(0, 10)}.csv`;
+      link.download = `kas-spm-${todayJakartaIso()}.csv`;
       document.body.appendChild(link);
       link.click();
       link.remove();
@@ -1662,7 +1663,7 @@ export const AdminFinanceSystem: React.FC<AdminFinanceSystemProps> = ({
                   <label className="mb-1 block text-xs font-medium text-slate-700">Iuran Bulanan Standar (Rp)</label>
                   <input
                     type="number"
-                    min={0}
+                    min={1}
                     required
                     value={duesAmt}
                     onChange={(e) => setDuesAmt(Number(e.target.value))}
@@ -1823,7 +1824,7 @@ export const AdminFinanceSystem: React.FC<AdminFinanceSystemProps> = ({
 
   const loginLogs = data.loginLogs || [];
   const auditLogs = data.auditLogs || [];
-  const todayDateStr = new Date().toISOString().slice(0, 10);
+  const todayDateStr = todayJakartaIso();
 
   const userByIdMap = new Map(data.users.map((u) => [u.id, u]));
   const userByNameMap = new Map(data.users.map((u) => [u.name.trim().toLowerCase(), u]));

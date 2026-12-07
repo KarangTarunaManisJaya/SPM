@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { AdminOverviewResponse, api, isProtectedDownloadUrl } from '../../lib/api';
 import { safeHrefUrl } from '../../lib/assetUrl';
+import { todayJakartaIso } from '../../lib/jakartaTime';
 import {
   PkbClause,
   PkbClauseChangeType,
@@ -83,7 +84,7 @@ export const AdminPkbPeriodsPanel: React.FC<AdminPkbPeriodsPanelProps> = ({ data
     [data.pkbPeriods]
   );
 
-  const todayIso = new Date().toISOString().slice(0, 10);
+  const todayIso = todayJakartaIso();
   const newestEndYear = periods[0]?.endYear || 2028;
 
   const [editingPeriodId, setEditingPeriodId] = useState<string | null>(null);

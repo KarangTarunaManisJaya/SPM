@@ -2,6 +2,7 @@ import React from 'react';
 import { Lock } from 'lucide-react';
 import { PublicUser, SystemSettings } from '../../types/spm';
 import { PublicPage } from './PublicHeader';
+import { currentJakartaYear } from '../../lib/jakartaTime';
 
 interface PublicFooterProps {
   settings: SystemSettings;
@@ -77,7 +78,7 @@ export const PublicFooter: React.FC<PublicFooterProps> = ({
         </div>
 
         <div className="mt-10 flex flex-col items-start justify-between gap-4 border-t border-slate-200 pt-6 text-xs text-slate-500 sm:flex-row sm:items-center">
-          <p>© {new Date().getFullYear()} {settings.organizationName} · Periode Kepengurusan {settings.activePeriod}</p>
+          <p>© {currentJakartaYear()} {settings.organizationName} · Periode Kepengurusan {settings.activePeriod}</p>
           <p>Terdaftar resmi berdasarkan UU No. 21 Tahun 2000 tentang Serikat Pekerja/Serikat Buruh</p>
         </div>
       </div>

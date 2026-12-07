@@ -16,6 +16,7 @@ import {
 import { AnimatePresence, motion } from 'motion/react';
 import { PublicOverviewResponse } from '../../lib/api';
 import { assetUrl } from '../../lib/assetUrl';
+import { currentJakartaYear } from '../../lib/jakartaTime';
 import { resolveHeroSettings } from '../../lib/heroSlides';
 import { NewsArticle, PublicUser } from '../../types/spm';
 import { PublicPage } from './PublicHeader';
@@ -346,7 +347,7 @@ export const HomePage: React.FC<HomePageProps> = ({
               {stats.resolvedCases}
             </p>
             <p className="mt-1 text-xs text-slate-500">
-              Tahun {stats.bipartitYear || new Date().getFullYear()} · Direset tiap tahun
+              Tahun {stats.bipartitYear || currentJakartaYear()} · Direset tiap tahun
             </p>
           </div>
         </div>
